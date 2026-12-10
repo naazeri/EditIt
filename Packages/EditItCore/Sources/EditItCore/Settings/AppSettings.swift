@@ -1,0 +1,160 @@
+import Foundation
+
+public enum AppearanceMode: String, Codable, CaseIterable, Sendable {
+    case system, light, dark
+
+    public var title: String {
+        switch self {
+        case .system: "Match System"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+}
+
+/// When long lines wrap at the window edge.
+public enum WrapMode: String, Codable, CaseIterable, Sendable {
+    /// On for prose (plain text, Markdown), off for code.
+    case byLanguage
+    case always
+    case never
+
+    public var title: String {
+        switch self {
+        case .byLanguage: "Text and Markdown only"
+        case .always: "Always"
+        case .never: "Never"
+        }
+    }
+}
+
+public enum MarkdownMode: String, Codable, CaseIterable, Sendable {
+    case source, preview, split
+}
+
+public enum UpdateInterval: String, Codable, CaseIterable, Sendable {
+    case daily, weekly, monthly
+
+    public var seconds: TimeInterval {
+        switch self {
+        case .daily: 86_400
+        case .weekly: 604_800
+        case .monthly: 2_592_000
+        }
+    }
+
+    public var title: String { rawValue.capitalized }
+}
+
+/// All user settings. Decoding is lenient: a missing or malformed field falls back to its default,
+/// so settings files from older or newer versions always load.
+public struct AppSettings: Codable, Equatable, Sendable {
+    // Appearance
+    public var appearance: AppearanceMode = .system
+    public var lightTheme = "mango-light"
+    public var darkTheme = "mango-dark"
+
+    // Font. An empty name means the system monospaced font.
+    public var fontName = ""
+    public var fontSize = 13.0
+    /// Set by ⌘+ / ⌘−, cleared by ⌘0. Added to `fontSize`.
+    public var fontZoom = 0.0
+    public var lineSpacing = 1.25
+
+    // Editor
+    public var showLineNumbers = true
+    public var highlightCurrentLine = true
+    public var syntaxHighlighting = true
+    public var wrapMode: WrapMode = .byLanguage
+    public var tabSize = 4
+    public var insertSpaces = true
+    public var autoIndent = true
+    public var trimTrailingWhitespaceOnSave = false
+    public var ensureFinalNewlineOnSave = false
+
+    // Files
+    /// Reopen the tabs that were open when the app last closed.
+    public var restoreSession = true
+    /// Files above this size open partly, read-only, until "Load Entire File".
+    public var largeFileThresholdMB = 10
+    /// Markdown files open in the mode used last.
+    public var markdownMode: MarkdownMode = .source
+
+    // App
+    /// Closing the last window keeps the app running in the Dock, so the next file opens at once.
+    public var keepRunningAfterLastWindowClosed = true
+
+    // Updates
+    public var checkForUpdates = true
+    public var updateInterval: UpdateInterval = .daily
+
+    public init() {}
+
+    public var effectiveFontSize: Double { Self.clampFontSize(fontSize + fontZoom) }
+
+    public static func clampFontSize(_ size: Double) -> Double { min(max(size, 6), 72) }
+
+    public mutating func sanitize() {
+        fontSize = Self.clampFontSize(fontSize)
+        fontZoom = Self.clampFontSize(fontSize + fontZoom) - fontSize
+        lineSpacing = min(max(lineSpacing, 1.0), 2.5)
+        tabSize = min(max(tabSize, 1), 16)
+        largeFileThresholdMB = min(max(largeFileThresholdMB, 1), 2048)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case appearance, lightTheme, darkTheme
+        case fontName, fontSize, fontZoom, lineSpacing
+        case showLineNumbers, highlightCurrentLine, syntaxHighlighting, wrapMode, tabSize, insertSpaces, autoIndent
+        case trimTrailingWhitespaceOnSave, ensureFinalNewlineOnSave
+        case restoreSession, largeFileThresholdMB, markdownMode
+        case keepRunningAfterLastWindowClosed
+        case checkForUpdates, updateInterval
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func value<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
+            (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback
+        }
+        let d = AppSettings()
+        appearance = value(.appearance, d.appearance)
+        lightTheme = value(.lightTheme, d.lightTheme)
+        darkTheme = value(.darkTheme, d.darkTheme)
+        fontName = value(.fontName, d.fontName)
+        fontSize = value(.fontSize, d.fontSize)
+        fontZoom = value(.fontZoom, d.fontZoom)
+        lineSpacing = value(.lineSpacing, d.lineSpacing)
+        showLineNumbers = value(.showLineNumbers, d.showLineNumbers)
+        highlightCurrentLine = value(.highlightCurrentLine, d.highlightCurrentLine)
+        syntaxHighlighting = value(.syntaxHighlighting, d.syntaxHighlighting)
+        wrapMode = value(.wrapMode, d.wrapMode)
+        tabSize = value(.tabSize, d.tabSize)
+        insertSpaces = value(.insertSpaces, d.insertSpaces)
+        autoIndent = value(.autoIndent, d.autoIndent)
+        trimTrailingWhitespaceOnSave = value(.trimTrailingWhitespaceOnSave, d.trimTrailingWhitespaceOnSave)
+        ensureFinalNewlineOnSave = value(.ensureFinalNewlineOnSave, d.ensureFinalNewlineOnSave)
+        restoreSession = value(.restoreSession, d.restoreSession)
+        largeFileThresholdMB = value(.largeFileThresholdMB, d.largeFileThresholdMB)
+        markdownMode = value(.markdownMode, d.markdownMode)
+        keepRunningAfterLastWindowClosed = value(.keepRunningAfterLastWindowClosed, d.keepRunningAfterLastWindowClosed)
+        checkForUpdates = value(.checkForUpdates, d.checkForUpdates)
+        updateInterval = value(.updateInterval, d.updateInterval)
+        sanitize()
+    }
+}
+
+/// Reads and writes JSON files atomically; a missing or unreadable file gives the default value.
+public enum JSONFile {
+    public static func load<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(T.self, from: data)
+    }
+
+    public static func save<T: Encodable>(_ value: T, to url: URL, pretty: Bool = true) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = pretty ? [.prettyPrinted, .sortedKeys] : [.sortedKeys]
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try encoder.encode(value).write(to: url, options: .atomic)
+    }
+}

@@ -1,0 +1,142 @@
+name: Release
+
+# Push a tag like v0.1.0 (matching MARKETING_VERSION in project.yml) to build and publish a release.
+# Release notes come from docs/release-notes/<tag>.md; install steps, the quarantine fix and the
+# checksums are added here. Every release carries a .dmg, a .zip and appcast.xml (signed with the
+# SPARKLE_PRIVATE_KEY secret), which the app's updater reads from releases/latest/download/appcast.xml.
+# CURRENT_PROJECT_VERSION must go up each time. The app is signed with the self-signed
+# "EditIt Code Signing" certificate from the SIGNING_CERTIFICATE_P12 / SIGNING_CERTIFICATE_PASSWORD
+# secrets, so its identity (and the folder permissions people granted) stays the same.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check that the tag matches the app version
+        run: |
+          version=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match MARKETING_VERSION $version in project.yml"
+            exit 1
+          fi
+          test -f "docs/release-notes/$GITHUB_REF_NAME.md" || { echo "::error::docs/release-notes/$GITHUB_REF_NAME.md is missing"; exit 1; }
+          key=$(sed -n 's/.*SPARKLE_PUBLIC_KEY: "\(.*\)"/\1/p' project.yml)
+          test -n "$key" || { echo "::error::SPARKLE_PUBLIC_KEY is empty in project.yml, so the app could never update"; exit 1; }
+
+      - name: Select the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Unit tests (EditItCore)
+        run: cd Packages/EditItCore && swift test
+
+      - name: Install build tools
+        run: brew install xcodegen
+
+      - name: Import the signing certificate
+        env:
+          SIGNING_CERTIFICATE_P12: ${{ secrets.SIGNING_CERTIFICATE_P12 }}
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          test -n "$SIGNING_CERTIFICATE_P12" || { echo "::error::The SIGNING_CERTIFICATE_P12 secret is missing"; exit 1; }
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 16)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$SIGNING_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$SIGNING_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+
+      - name: Build the release
+        run: scripts/build.sh release
+
+      - name: Check every grammar loads and its query compiles
+        run: scripts/check-grammars.sh build/app.noindex/EditIt.app
+
+      - name: Sign the update and write the appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -n "$SPARKLE_PRIVATE_KEY" || { echo "::error::The SPARKLE_PRIVATE_KEY secret is missing"; exit 1; }
+          plist="build/app.noindex/EditIt.app/Contents/Info.plist"
+          build=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$plist")
+          minos=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$plist")
+          # Sparkle compares build numbers: each release needs a higher CURRENT_PROJECT_VERSION.
+          if gh release download --pattern appcast.xml --output "$RUNNER_TEMP/previous.xml" 2>/dev/null; then
+            previous=$(sed -n 's:.*<sparkle\:version>\(.*\)</sparkle\:version>.*:\1:p' "$RUNNER_TEMP/previous.xml" | head -1)
+            if [ -n "$previous" ] && [ "$build" -le "$previous" ]; then
+              echo "::error::CURRENT_PROJECT_VERSION $build must be higher than the last release's ($previous)"
+              exit 1
+            fi
+          fi
+          zip="EditIt-$VERSION-macOS-arm64.zip"
+          key="$RUNNER_TEMP/sparkle.key"
+          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$key"
+          signature=$(build/DerivedData.noindex/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update --ed-key-file "$key" "build/$zip")
+          rm -f "$key"
+          {
+            echo '<?xml version="1.0" encoding="utf-8"?>'
+            echo '<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">'
+            echo '<channel>'
+            echo '<title>EditIt</title>'
+            echo '<item>'
+            echo "<title>EditIt $VERSION</title>"
+            echo "<pubDate>$(date -R)</pubDate>"
+            echo "<sparkle:version>$build</sparkle:version>"
+            echo "<sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>"
+            echo "<sparkle:minimumSystemVersion>$minos</sparkle:minimumSystemVersion>"
+            echo '<description sparkle:format="markdown"><![CDATA['
+            sed 's/]]>/]] >/g' "docs/release-notes/$GITHUB_REF_NAME.md"
+            echo ']]></description>'
+            echo "<enclosure url=\"https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$zip\" $signature type=\"application/octet-stream\"/>"
+            echo '</item>'
+            echo '</channel>'
+            echo '</rss>'
+          } > build/appcast.xml
+          xmllint --noout build/appcast.xml
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip="build/EditIt-$VERSION-macOS-arm64.zip"
+          dmg="build/EditIt-$VERSION-macOS-arm64.dmg"
+          minos=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "build/app.noindex/EditIt.app/Contents/Info.plist")
+          major=${minos%%.*}
+          {
+            cat "docs/release-notes/$GITHUB_REF_NAME.md"
+            echo
+            echo "### Install"
+            echo "1. If EditIt is running, quit it with **⌘Q** first (it keeps running in the Dock after its windows close)."
+            echo "2. Download **$(basename "$dmg")** below, open it, and drag **EditIt** onto **Applications** (replace the old version)."
+            echo "   Or download **$(basename "$zip")**, unzip it, and move **EditIt.app** to **Applications**."
+            echo
+            echo "### If the app doesn't open"
+            echo "EditIt isn't notarized, so macOS may block it or say it's damaged. Run this in Terminal, then open it again:"
+            echo '```'
+            echo 'sudo xattr -d com.apple.quarantine /Applications/EditIt.app'
+            echo '```'
+            echo
+            echo "**Requires** an Apple Silicon Mac with **macOS $major or later**."
+            echo
+            echo "SHA-256:"
+            for file in "$dmg" "$zip"; do
+              echo "- \`$(basename "$file")\`: \`$(shasum -a 256 "$file" | cut -d' ' -f1)\`"
+            done
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" "$dmg" "$zip" build/appcast.xml --title "EditIt $VERSION" --notes-file notes.md --latest

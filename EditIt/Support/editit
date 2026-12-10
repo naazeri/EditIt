@@ -1,0 +1,18 @@
+#!/bin/sh
+# EditIt command-line launcher: editit [file ...]
+# Opens files in EditIt (a file that does not exist yet opens as a new, unsaved tab with that name).
+bundle=app.editit.EditIt
+[ $# -eq 0 ] && exec open -b "$bundle"
+for arg in "$@"; do
+  case "$arg" in
+    /*) path=$arg ;;
+    *) path=$PWD/$arg ;;
+  esac
+  if [ -e "$path" ]; then
+    open -b "$bundle" "$path"
+  else
+    # Percent-encode every byte, so spaces and non-ASCII names survive the URL.
+    encoded=$(printf '%s' "$path" | od -An -tx1 -v | tr -d ' \n' | sed 's/../%&/g')
+    open -b "$bundle" "editit://open?path=$encoded"
+  fi
+done

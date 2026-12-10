@@ -1,0 +1,23 @@
+# Pinned Tree-sitter grammars. One line per grammar:
+#   id  repo  tag  source-dir  symbol
+# Each grammar is built into its own dylib (scripts/build-grammars.sh) and loaded on first use.
+# Highlight queries come from Grammars/queries/<id>/highlights.scm when present (see
+# scripts/build-grammars.sh for how they're assembled from the grammar's own queries).
+markdown    tree-sitter-grammars/tree-sitter-markdown  v0.5.4   tree-sitter-markdown  markdown
+javascript  tree-sitter/tree-sitter-javascript         v0.25.0  .                     javascript
+typescript  tree-sitter/tree-sitter-typescript         v0.23.2  typescript            typescript
+tsx         tree-sitter/tree-sitter-typescript         v0.23.2  tsx                   tsx
+json        tree-sitter/tree-sitter-json               v0.24.8  .                     json
+python      tree-sitter/tree-sitter-python             v0.25.0  .                     python
+bash        tree-sitter/tree-sitter-bash               v0.25.1  .                     bash
+rust        tree-sitter/tree-sitter-rust               v0.24.2  .                     rust
+go          tree-sitter/tree-sitter-go                 v0.25.0  .                     go
+c           tree-sitter/tree-sitter-c                  v0.24.2  .                     c
+cpp         tree-sitter/tree-sitter-cpp                v0.23.4  .                     cpp
+html        tree-sitter/tree-sitter-html               v0.23.2  .                     html
+css         tree-sitter/tree-sitter-css                v0.25.0  .                     css
+yaml        tree-sitter-grammars/tree-sitter-yaml      v0.7.2   .                     yaml
+toml        tree-sitter-grammars/tree-sitter-toml      v0.7.0   .                     toml
+xml         tree-sitter-grammars/tree-sitter-xml       v0.7.0   xml                   xml
+dockerfile  camdencheek/tree-sitter-dockerfile         v0.2.0   .                     dockerfile
+ini         justinmk/tree-sitter-ini                   v1.4.0   .                     ini
