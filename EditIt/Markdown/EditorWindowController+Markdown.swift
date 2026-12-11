@@ -16,6 +16,7 @@ final class MarkdownPreview: NSObject, NSTextViewDelegate {
     override init() {
         // TextKit 1: tables and blocks (NSTextTable) need it.
         textView = PreviewTextView(usingTextLayoutManager: false)
+        textView.textContainer?.replaceLayoutManager(PreviewLayoutManager())
         super.init()
         textView.isEditable = false
         textView.isSelectable = true
@@ -233,6 +234,10 @@ extension EditorWindowController {
 /// NSTextView scrolls its caret into view whenever its frame changes (window resize, scroller
 /// appearing); a read-only preview should keep its reading position instead.
 private final class PreviewTextView: NSTextView {
+    /// Responsive scrolling draws ahead of the visible area; with table cells laid out
+    /// right to left it can leave rows partly undrawn. The preview is cheap to draw as it scrolls.
+    override class var isCompatibleWithResponsiveScrolling: Bool { false }
+
     override func setFrameSize(_ newSize: NSSize) {
         guard let clip = enclosingScrollView?.contentView else { return super.setFrameSize(newSize) }
         let origin = clip.bounds.origin
@@ -241,5 +246,54 @@ private final class PreviewTextView: NSTextView {
             clip.scroll(to: origin)
             enclosingScrollView?.reflectScrolledClipView(clip)
         }
+    }
+}
+
+/// Finds the glyphs to draw for a rectangle in a way that holds for tables.
+///
+/// AppKit searches for them by line position, assuming lines further on in the text sit further
+/// down. In a table row that isn't so: every cell starts at the row's top, so after a tall cell
+/// the next cell's lines are higher up again. Scrolling then asked to draw a band inside a tall
+/// cell and got nothing back, leaving rows half drawn. Here every line of a table row counts as
+/// the whole row, which does go down with the text.
+nonisolated private final class PreviewLayoutManager: NSLayoutManager {
+    override func glyphRange(forBoundingRect bounds: NSRect, in container: NSTextContainer) -> NSRange {
+        let range = super.glyphRange(forBoundingRect: bounds, in: container)
+        return range.union(rowAwareRange(bounds, laidOut: numberOfGlyphs) ?? range)
+    }
+
+    override func glyphRange(forBoundingRectWithoutAdditionalLayout bounds: NSRect, in container: NSTextContainer) -> NSRange {
+        let range = super.glyphRange(forBoundingRectWithoutAdditionalLayout: bounds, in: container)
+        return range.union(rowAwareRange(bounds, laidOut: firstUnlaidGlyphIndex()) ?? range)
+    }
+
+    private func rowAwareRange(_ bounds: NSRect, laidOut: Int) -> NSRange? {
+        guard laidOut > 0, let storage = textStorage else { return nil }
+        // The vertical extent a glyph stands for: its table row, or its line outside tables.
+        func extent(_ glyph: Int) -> (top: CGFloat, bottom: CGFloat) {
+            let character = characterIndexForGlyph(at: glyph)
+            if character < storage.length,
+               let style = storage.attribute(.paragraphStyle, at: character, effectiveRange: nil) as? NSParagraphStyle,
+               let cell = style.textBlocks.last as? NSTextTableBlock {
+                let rect = boundsRect(for: cell, at: character, effectiveRange: nil)
+                return (rect.minY, rect.maxY)
+            }
+            let line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil, withoutAdditionalLayout: true)
+            return (line.minY, line.maxY)
+        }
+        // First glyph whose extent reaches down into the rectangle.
+        var low = 0, high = laidOut
+        while low < high {
+            let middle = (low + high) / 2
+            if extent(middle).bottom < bounds.minY { low = middle + 1 } else { high = middle }
+        }
+        let first = low
+        // First glyph whose extent starts below the rectangle.
+        high = laidOut
+        while low < high {
+            let middle = (low + high) / 2
+            if extent(middle).top <= bounds.maxY { low = middle + 1 } else { high = middle }
+        }
+        return first < low ? NSRange(location: first, length: low - first) : nil
     }
 }

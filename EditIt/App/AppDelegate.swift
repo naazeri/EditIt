@@ -41,6 +41,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             exit(failed ? 1 : 0)
         }
         let app = NSApplication.shared
+        #if DEBUG
+        // EDITIT_RENDER_MARKDOWN=in.md:out.png[:width[:rtl]] renders the Markdown preview to an image and quits.
+        if let spec = ProcessInfo.processInfo.environment["EDITIT_RENDER_MARKDOWN"] {
+            renderMarkdownSnapshot(spec)
+            exit(0)
+        }
+        #endif
         let delegate = AppDelegate()
         shared = delegate
         app.delegate = delegate
@@ -434,3 +441,44 @@ enum MemoryRelief {
         malloc_zone_pressure_relief(nil, 0)
     }
 }
+
+#if DEBUG
+@MainActor
+private func renderMarkdownSnapshot(_ spec: String) {
+    let parts = spec.split(separator: ":").map(String.init)
+    guard parts.count >= 2, let source = try? String(contentsOfFile: parts[0], encoding: .utf8) else { return }
+    let width = parts.count > 2 ? CGFloat(Double(parts[2]) ?? 900) : 900
+    let rtl = parts.count > 3 && parts[3] == "rtl"
+    NSApp.appearance = NSAppearance(named: .darkAqua)
+    var settings = AppSettings()
+    if let font = ProcessInfo.processInfo.environment["EDITIT_FONT"] { settings.fontName = font }
+    if let zoom = ProcessInfo.processInfo.environment["EDITIT_ZOOM"].flatMap(Double.init) { settings.fontZoom = zoom }
+    let style = EditorStyle(settings: settings, dark: true)
+    let url = URL(fileURLWithPath: parts[0])
+    let text = MarkdownRenderer(style: style, rightToLeft: rtl, baseURL: url.deletingLastPathComponent()).render(source)
+    // Same view as the app's preview, in a window off screen.
+    let preview = MarkdownPreview()
+    preview.apply(style: style)
+    let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: width, height: 1200),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.appearance = NSApp.appearance
+    window.contentView = preview.scrollView
+    preview.show(text, rightToLeft: rtl, keepPosition: false)
+    window.contentView?.layoutSubtreeIfNeeded()
+    preview.textView.layoutManager?.ensureLayout(for: preview.textView.textContainer!)
+    let view = preview.textView
+    view.sizeToFit()
+    guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+    if let strip = ProcessInfo.processInfo.environment["EDITIT_STRIPS"].flatMap(Double.init), let context = NSGraphicsContext(bitmapImageRep: rep) {
+        // Draw the way scrolling does: a band at a time.
+        var y: CGFloat = 0
+        while y < view.bounds.height {
+            view.displayIgnoringOpacity(NSRect(x: 0, y: y, width: view.bounds.width, height: CGFloat(strip)), in: context)
+            y += CGFloat(strip)
+        }
+    } else {
+        view.cacheDisplay(in: view.bounds, to: rep)
+    }
+    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[1]))
+}
+#endif
