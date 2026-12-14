@@ -210,14 +210,25 @@ private final class PaletteCell: NSTableCellView {
         needsLayout = true
     }
 
+    /// Rows are made before the table has its full width; lay them out again when it arrives,
+    /// or names stay cut to the first, narrow width.
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsLayout = true
+    }
+
     override func layout() {
         super.layout()
         let h = bounds.height
-        let trailingWidth = trailing.stringValue.isEmpty ? 0 : min(trailing.intrinsicContentSize.width, 200)
-        trailing.frame = NSRect(x: bounds.width - trailingWidth - 10, y: (h - 16) / 2, width: trailingWidth, height: 16)
-        let titleWidth = min(title.intrinsicContentSize.width, bounds.width - trailingWidth - 30)
+        // Measured from the text: a reused row's intrinsic size can still be its old title's.
+        func width(_ field: NSTextField) -> CGFloat {
+            ceil((field.stringValue as NSString).size(withAttributes: [.font: field.font as Any]).width) + 6
+        }
+        let trailingWidth = trailing.stringValue.isEmpty ? 0 : min(width(trailing), 200)
+        trailing.frame = NSRect(x: bounds.width - trailingWidth - 16, y: (h - 16) / 2, width: trailingWidth, height: 16)
+        let titleWidth = min(width(title), bounds.width - trailingWidth - 36)
         title.frame = NSRect(x: 10, y: (h - 18) / 2, width: titleWidth, height: 18)
         let subX = title.frame.maxX + 8
-        subtitle.frame = NSRect(x: subX, y: (h - 16) / 2 - 1, width: max(bounds.width - trailingWidth - 20 - subX, 0), height: 16)
+        subtitle.frame = NSRect(x: subX, y: (h - 16) / 2 - 1, width: max(bounds.width - trailingWidth - 26 - subX, 0), height: 16)
     }
 }
