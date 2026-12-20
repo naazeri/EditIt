@@ -6,6 +6,8 @@ struct PaletteItem {
     var subtitle: String? = nil
     var trailing: String? = nil
     var isCurrent = false
+    /// Draws a line above the row, setting it apart from the recent picks before it.
+    var startsGroup = false
     var run: () -> Void
 }
 
@@ -111,7 +113,8 @@ final class PalettePanel: NSObject, NSTableViewDataSource, NSTableViewDelegate, 
         items = source(field.stringValue)
         table.reloadData()
         if !items.isEmpty {
-            let current = items.firstIndex(where: \.isCurrent) ?? 0
+            // With recent picks on top, start there rather than scrolled down to the current one.
+            let current = items.contains(where: \.startsGroup) ? 0 : items.firstIndex(where: \.isCurrent) ?? 0
             let row = field.stringValue.isEmpty ? current : 0
             table.selectRowIndexes([row], byExtendingSelection: false)
             table.scrollRowToVisible(row)
@@ -183,6 +186,7 @@ private final class PaletteCell: NSTableCellView {
     private let title = NSTextField(labelWithString: "")
     private let subtitle = NSTextField(labelWithString: "")
     private let trailing = NSTextField(labelWithString: "")
+    private var startsGroup = false
 
     init() {
         super.init(frame: .zero)
@@ -207,7 +211,16 @@ private final class PaletteCell: NSTableCellView {
         title.font = .systemFont(ofSize: 13, weight: item.isCurrent ? .semibold : .regular)
         subtitle.stringValue = item.subtitle ?? ""
         trailing.stringValue = item.trailing ?? ""
+        startsGroup = item.startsGroup
+        needsDisplay = true
         needsLayout = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard startsGroup else { return }
+        NSColor.tertiaryLabelColor.setFill()
+        NSRect(x: 10, y: isFlipped ? 0 : bounds.height - 1, width: max(bounds.width - 26, 0), height: 1).fill()
     }
 
     /// Rows are made before the table has its full width; lay them out again when it arrives,

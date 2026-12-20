@@ -22,6 +22,7 @@ nonisolated enum AppPaths {
     static var sessionFile: URL { supportDirectory.appendingPathComponent("session.json") }
     static var fileStateFile: URL { supportDirectory.appendingPathComponent("files.json") }
     static var recentsFile: URL { supportDirectory.appendingPathComponent("recent.json") }
+    static var recentLanguagesFile: URL { supportDirectory.appendingPathComponent("recent-languages.json") }
     static var backupsDirectory: URL { supportDirectory.appendingPathComponent("Backups", isDirectory: true) }
     static var runningMarker: URL { supportDirectory.appendingPathComponent("running") }
 
@@ -85,7 +86,8 @@ final class AppState {
     // Read on first use, off the launch path.
     private(set) lazy var fileStates = JSONStore(url: AppPaths.fileStateFile, delay: 1) { FileStateTable() }
     private(set) lazy var recents = JSONStore(url: AppPaths.recentsFile, delay: 1) { RecentFiles() }
-    private var fileStatesLoaded = false, recentsLoaded = false
+    private(set) lazy var recentLanguages = JSONStore(url: AppPaths.recentLanguagesFile) { RecentLanguages() }
+    private var fileStatesLoaded = false, recentsLoaded = false, recentLanguagesLoaded = false
 
     func fileState(for url: URL?) -> FileState? {
         guard let url else { return nil }
@@ -109,10 +111,21 @@ final class AppState {
         return recents.value.paths
     }
 
+    func noteLanguage(_ language: Language) {
+        recentLanguagesLoaded = true
+        recentLanguages.value.add(language.id)
+    }
+
+    var lastPickedLanguages: [Language] {
+        recentLanguagesLoaded = true
+        return recentLanguages.value.languages
+    }
+
     func saveAll() {
         settings.saveNow()
         session.saveNow()
         if fileStatesLoaded { fileStates.saveNow() }
         if recentsLoaded { recents.saveNow() }
+        if recentLanguagesLoaded { recentLanguages.saveNow() }
     }
 }

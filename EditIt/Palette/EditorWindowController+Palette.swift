@@ -134,6 +134,17 @@ extension EditorWindowController {
         guard let window, let document = activeDocument else { return }
         let detected = document.fileURL.map { LanguageRegistry.detect(fileName: $0.lastPathComponent) }
         PalettePanel.show(in: window, placeholder: "Select language mode") { [weak self] query in
+            @MainActor func item(_ language: Language) -> PaletteItem {
+                PaletteItem(title: language.name,
+                            subtitle: language.extensions.prefix(4).map { "." + $0 }.joined(separator: " "),
+                            trailing: language.grammar == nil ? nil : "highlighted",
+                            isCurrent: language == document.language) { [weak self] in
+                    self?.setLanguage(language)
+                    AppState.shared.noteLanguage(language)
+                }
+            }
+            // The last few picks come first, then the whole list as always.
+            let recent = query.isEmpty ? AppState.shared.lastPickedLanguages.map(item) : []
             var items: [PaletteItem] = []
             if document.languageOverridden, let detected, query.isEmpty {
                 items.append(PaletteItem(title: "Auto Detect", subtitle: detected.name) { [weak self] in
@@ -144,13 +155,9 @@ extension EditorWindowController {
                     AppState.shared.updateFileState(for: document.fileURL) { $0.languageID = nil }
                 })
             }
-            items += LanguageRegistry.search(query).map { language in
-                PaletteItem(title: language.name,
-                            subtitle: language.extensions.prefix(4).map { "." + $0 }.joined(separator: " "),
-                            trailing: language.grammar == nil ? nil : "highlighted",
-                            isCurrent: language == document.language) { self?.setLanguage(language) }
-            }
-            return items
+            items += LanguageRegistry.search(query).map(item)
+            if !recent.isEmpty, !items.isEmpty { items[0].startsGroup = true }
+            return recent + items
         }
     }
 

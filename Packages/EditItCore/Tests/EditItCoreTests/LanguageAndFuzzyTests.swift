@@ -24,6 +24,22 @@ import Testing
     }
 }
 
+@Suite struct RecentLanguagesTests {
+    @Test func keepsTheLastFourNewestFirst() {
+        var recent = RecentLanguages()
+        for id in ["json", "python", "rust", "swift", "python", "markdown"] { recent.add(id) }
+        #expect(recent.ids == ["markdown", "python", "swift", "rust"])
+        #expect(recent.languages.map(\.id) == recent.ids)
+    }
+
+    @Test func survivesSavingAndUnknownLanguages() throws {
+        let recent = RecentLanguages(ids: ["json", "gone"])
+        let copy = try JSONDecoder().decode(RecentLanguages.self, from: JSONEncoder().encode(recent))
+        #expect(copy == recent)
+        #expect(copy.languages.map(\.id) == ["json"])
+    }
+}
+
 @Suite struct FuzzyMatcherTests {
     @Test func subsequence() {
         #expect(FuzzyMatcher.score(query: "edc", candidate: "EditorController") != nil)

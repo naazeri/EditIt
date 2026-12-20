@@ -137,3 +137,30 @@ public struct RecentFiles: Codable, Equatable, Sendable {
         try c.encode(paths)
     }
 }
+
+/// Languages picked by hand, newest first, shown at the top of the language picker.
+public struct RecentLanguages: Codable, Equatable, Sendable {
+    public private(set) var ids: [String] = []
+    public static let limit = 4
+
+    public init(ids: [String] = []) { self.ids = Array(ids.prefix(Self.limit)) }
+
+    public mutating func add(_ id: String) {
+        ids.removeAll { $0 == id }
+        ids.insert(id, at: 0)
+        if ids.count > Self.limit { ids.removeLast(ids.count - Self.limit) }
+    }
+
+    /// The languages themselves; one this version does not know is left out.
+    public var languages: [Language] { ids.compactMap { LanguageRegistry.language(id: $0) } }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        ids = Array(((try? c.decode([String].self)) ?? []).prefix(Self.limit))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(ids)
+    }
+}
