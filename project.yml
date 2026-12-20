@@ -13,8 +13,9 @@ packages:
     url: https://github.com/sparkle-project/Sparkle
     exactVersion: 2.10.0
   SwiftTreeSitter:
-    url: https://github.com/ChimeHQ/SwiftTreeSitter
-    exactVersion: 0.25.0
+    # 0.25.0. Pinned by commit: the project moved here from ChimeHQ and dropped its 0.25.0 tag.
+    url: https://github.com/tree-sitter/swift-tree-sitter
+    revision: 08ef81eb8620617b55b08868126707ad72bf754f
 
 settings:
   base:
