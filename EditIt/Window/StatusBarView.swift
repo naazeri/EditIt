@@ -1,7 +1,8 @@
 import AppKit
+import EditItCore
 
 /// The bar at the bottom of the window: cursor position on the left; on the right the file's
-/// language, encoding and line endings (each opens a picker), highlighting, Markdown preview and,
+/// language, encoding and line endings (each opens a picker), highlighting, Raw | Preview for Markdown and,
 /// last, the text direction button.
 final class StatusBarView: NSView {
     static let height: CGFloat = 26
@@ -13,8 +14,8 @@ final class StatusBarView: NSView {
         var lineEnding = ""
         var rightToLeft = false
         var highlighting: Bool?
-        var markdown: Bool = false
-        var preview: Bool = false
+        /// How a Markdown document is shown; nil for other files.
+        var markdownMode: MarkdownMode?
         var readOnly = false
     }
 
@@ -23,14 +24,14 @@ final class StatusBarView: NSView {
     var onLineEnding: (() -> Void)?
     var onDirection: (() -> Void)?
     var onHighlight: (() -> Void)?
-    var onPreview: (() -> Void)?
+    var onMarkdownMode: ((MarkdownMode) -> Void)?
     var onPosition: (() -> Void)?
 
     private let glass = SolidBox()
     private let position = StatusBarView.button("")
     private let readOnly = NSTextField(labelWithString: "Read-Only")
     private let highlight = StatusBarView.button("")
-    private let preview = StatusBarView.button("")
+    private let markdownSwitch = MarkdownModeSwitch()
     private let language = StatusBarView.button("")
     private let encoding = StatusBarView.button("")
     private let lineEnding = StatusBarView.button("")
@@ -63,19 +64,18 @@ final class StatusBarView: NSView {
         addSubview(glass)
         readOnly.font = .systemFont(ofSize: 11)
         readOnly.textColor = .systemOrange
-        for view in [position, readOnly, highlight, preview, language, encoding, lineEnding, direction] as [NSView] {
+        for view in [position, readOnly, highlight, markdownSwitch, language, encoding, lineEnding, direction] as [NSView] {
             host.addSubview(view)
         }
         wire(position, #selector(positionClicked), "Go to Line (⌃G)")
         wire(highlight, #selector(highlightClicked), "Syntax highlighting for this file")
-        wire(preview, #selector(previewClicked), "Markdown preview (⇧⌘V)")
+        markdownSwitch.onSelect = { [weak self] in self?.onMarkdownMode?($0) }
         wire(language, #selector(languageClicked), "Select Language Mode")
         wire(encoding, #selector(encodingClicked), "Reopen or Save with Encoding")
         wire(lineEnding, #selector(lineEndingClicked), "Select End of Line Sequence")
         wire(direction, #selector(directionClicked), "Text direction (⇧⌘R)")
         direction.imagePosition = .imageLeading
         highlight.imagePosition = .imageOnly
-        preview.imagePosition = .imageOnly
     }
 
     @available(*, unavailable)
@@ -114,10 +114,8 @@ final class StatusBarView: NSView {
         highlight.image = NSImage(systemSymbolName: "paintpalette", accessibilityDescription: "Syntax highlighting")?
             .withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
         highlight.contentTintColor = content.highlighting == true ? .controlAccentColor : .tertiaryLabelColor
-        preview.isHidden = !content.markdown
-        preview.image = NSImage(systemSymbolName: content.preview ? "eye.fill" : "eye",
-                                accessibilityDescription: "Markdown preview")?.withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
-        preview.contentTintColor = content.preview ? .controlAccentColor : .secondaryLabelColor
+        markdownSwitch.isHidden = content.markdownMode == nil
+        if let mode = content.markdownMode { markdownSwitch.mode = mode }
         needsLayout = true
     }
 
@@ -136,7 +134,14 @@ final class StatusBarView: NSView {
         if !readOnly.isHidden { _ = place(readOnly, x: x) }
         // Right side, laid out from the right edge so the direction button is always last.
         var right = bounds.width - 8
-        for view in [direction, lineEnding, encoding, language, preview, highlight] where !view.isHidden {
+        let trailing = [direction, lineEnding, encoding, language, highlight, markdownSwitch].filter { !$0.isHidden }
+        if !markdownSwitch.isHidden {
+            markdownSwitch.isCompact = false
+            let needed = trailing.reduce(0) { $0 + $1.fittingSize.width + 6 }
+            let used = readOnly.isHidden ? position.frame.maxX : readOnly.frame.maxX
+            markdownSwitch.isCompact = used + 8 + needed > right
+        }
+        for view in trailing {
             let width = view.fittingSize.width
             right -= width
             _ = place(view, x: right)
@@ -150,5 +155,4 @@ final class StatusBarView: NSView {
     @objc private func lineEndingClicked() { onLineEnding?() }
     @objc private func directionClicked() { onDirection?() }
     @objc private func highlightClicked() { onHighlight?() }
-    @objc private func previewClicked() { onPreview?() }
 }

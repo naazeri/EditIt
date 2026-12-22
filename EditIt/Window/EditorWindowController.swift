@@ -14,7 +14,6 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var watchers: [UUID: FileWatcher] = [:]
     let rootView = WindowRootView()
     var markdownPreview: MarkdownPreview?
-    var markdownSwitch: MarkdownModeSwitch?
     /// Set once the user agreed to close (or nothing needed saving).
     private var closeApproved = false
 
@@ -70,7 +69,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         statusBar.onEncoding = { [weak self] in self?.showEncodingPicker() }
         statusBar.onLineEnding = { [weak self] in self?.showLineEndingPicker() }
         statusBar.onHighlight = { [weak self] in self?.toggleHighlighting() }
-        statusBar.onPreview = { [weak self] in self?.toggleMarkdownPreview(split: false) }
+        statusBar.onMarkdownMode = { [weak self] in self?.setMarkdownMode($0) }
         statusBar.onPosition = { [weak self] in self?.showGoToLine() }
     }
 
@@ -154,6 +153,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let document = Document(url: url)
         if let state = AppState.shared.fileState(for: url) {
             document.rightToLeft = state.rightToLeft ?? false
+            document.directionChosen = state.rightToLeft != nil
             if let id = state.languageID, let language = LanguageRegistry.language(id: id) {
                 document.language = language
                 document.languageOverridden = true
@@ -199,7 +199,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             guard let self, let document else { return }
             switch result {
             case .success(let file):
-                document.apply(file, attributes: self.editor.style.attributes(for: document), heavyLineLength: 20_000)
+                document.detect(from: file)
+                document.apply(file, attributes: self.editor.style.attributes(for: document))
                 self.watch(document)
                 completion?()
             case .failure(LoadError.binary):
@@ -279,7 +280,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         refreshTabs()
         updateStatus()
         app.documentShown(document, in: self)
-        if window?.firstResponder !== editor.textView { window?.makeFirstResponder(editor.textView) }
+        focusContent()
         app.sessionChanged(soon: true)
     }
 
@@ -460,7 +461,16 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         do {
             let wasUntitled = document.isUntitled
+            let language = document.language
             try document.write(to: url, encoding: encoding, lineEnding: lineEnding, settings: settings)
+            if document.language != language {
+                // The new name says another format than the text did.
+                if document === activeDocument { editor.configureForDocument() }
+                documentStyleChanged(document)
+            }
+            if wasUntitled, document.directionChosen {
+                AppState.shared.updateFileState(for: document.fileURL) { $0.rightToLeft = document.rightToLeft }
+            }
             if wasUntitled || watchers[document.id] == nil {
                 watchers.removeValue(forKey: document.id)?.cancel()
                 watch(document)
@@ -633,8 +643,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         content.rightToLeft = document.rightToLeft
         content.readOnly = document.isReadOnly
         content.highlighting = document.language.grammar == nil ? nil : editor.style.highlights(document)
-        content.markdown = document.language.id == "markdown"
-        content.preview = (document.markdownMode ?? .source) != .source
+        if document.language.id == "markdown", document.isLoaded { content.markdownMode = document.markdownMode ?? .source }
         statusBar.update(content)
     }
 
@@ -644,9 +653,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         guard let document = activeDocument, document.isLoaded else { return }
         editor.captureViewState()
         document.rightToLeft.toggle()
+        document.directionChosen = true
         editor.style.apply(to: document)
         editor.show(document)
-        AppState.shared.updateFileState(for: document.fileURL) { $0.rightToLeft = document.rightToLeft ? true : nil }
+        AppState.shared.updateFileState(for: document.fileURL) { $0.rightToLeft = document.rightToLeft }
         updateStatus()
         documentStyleChanged(document)
     }
@@ -673,8 +683,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         document.languageOverridden = true
         AppState.shared.updateFileState(for: document.fileURL) { $0.languageID = language.id }
         editor.configureForDocument()
-        updateStatus()
         documentStyleChanged(document)
+        updateStatus()
     }
 
     func setLineEnding(_ ending: LineEnding) {
@@ -715,6 +725,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         app.documentEdited(document)
         highlightDocumentEdited(document, range: range, delta: delta)
         markdownDocumentEdited(document)
+        detectAfterEdit(document, range: range)
     }
 
     func documentStyleChanged(_ document: Document) {

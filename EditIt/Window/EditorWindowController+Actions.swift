@@ -82,6 +82,8 @@ extension EditorWindowController: NSMenuItemValidation {
         guard let document = activeDocument else { return }
         if !document.isLoaded { document.makeEmpty(attributes: editor.style.attributes(for: document)) }
         document.rightToLeft = rightToLeft
+        document.detectionPaused = true
+        defer { document.detectionPaused = false }
         if let language = LanguageRegistry.language(id: languageID), url == nil { document.language = language }
         document.encoding = encoding
         document.lineEnding = lineEnding

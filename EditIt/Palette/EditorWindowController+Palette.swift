@@ -123,7 +123,7 @@ extension EditorWindowController {
         editor.textView.setSelectedRange(range)
         editor.textView.scrollRangeToVisible(range)
         editor.textView.showFindIndicator(for: NSRange(location: start, length: max(end - start, 0)))
-        window?.makeFirstResponder(editor.textView)
+        focusContent()
     }
 
     // MARK: Pickers

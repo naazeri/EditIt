@@ -22,8 +22,8 @@ settings:
     SWIFT_VERSION: "6.0"
     ARCHS: arm64
     MACOSX_DEPLOYMENT_TARGET: "26.0"
-    MARKETING_VERSION: "1.1.0"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "1.2.0"
+    CURRENT_PROJECT_VERSION: "5"
     DEAD_CODE_STRIPPING: YES
     # Sparkle's EdDSA public key (not secret). Empty in development builds, which turns the
     # updater off; set it once the key exists (see docs/RELEASING.md).

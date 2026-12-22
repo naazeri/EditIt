@@ -8,9 +8,14 @@ A light, fast, native text editor for macOS, written in Swift and AppKit.
   after its last window closes.
 - **Right-to-left text per tab** (⌘⇧R or the status-bar button): line numbers move to the right and the choice
   is remembered per file. Persian and Arabic text render with proper letter shapes in any font.
+- **Automatic direction**: a text whose first word, or most words, are Persian or Arabic turns right to left by
+  itself. Code files stay left to right, and a direction you set yourself always wins.
 - **Syntax highlighting** with [Tree-sitter](https://tree-sitter.github.io) for 18 languages; each grammar loads
   only when a file needs it.
-- **Markdown preview** in place (⌘⇧V) or side by side (⌘K V), right-to-left aware.
+- **Format from the text**: paste Markdown, JSON, code and so on into an untitled tab, or open a file without an
+  extension, and its format is set.
+- **Markdown preview** in place (⌘⇧V, or Raw | Preview in the bottom bar) or side by side (⌘K V), right-to-left
+  aware.
 - **Themes**: three light and three dark, following the system or fixed.
 - **VS Code shortcuts**, tabs, session restore, crash recovery, large-file mode and an `editit` command.
 

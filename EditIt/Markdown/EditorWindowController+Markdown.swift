@@ -79,7 +79,6 @@ extension EditorWindowController {
     /// Places the editor and, for Markdown, the preview inside the window's content area.
     func layoutContent(in bounds: NSRect) {
         let mode = markdownMode
-        defer { layoutMarkdownSwitch(in: bounds, mode: mode) }
         guard mode != .source, let preview = markdownPreview else {
             editor.view.isHidden = false
             editor.view.frame = bounds
@@ -166,6 +165,8 @@ extension EditorWindowController {
 
     private func applyMarkdownMode(focus: Bool) {
         let mode = markdownMode
+        // Hiding the view that has the keyboard would hand it to a button in the bottom bar.
+        let hadFocus = contentHasFocus
         if mode != .source {
             _ = ensurePreview()
             layoutRoot()
@@ -173,37 +174,18 @@ extension EditorWindowController {
         } else {
             layoutRoot()
         }
-        guard focus else { return }
-        if mode == .preview, let preview = markdownPreview {
-            window?.makeFirstResponder(preview.textView)
-        } else {
-            window?.makeFirstResponder(editor.textView)
-        }
+        if focus || hadFocus { focusContent() }
     }
 
-    /// The Raw | Preview switch floating at the top corner of a Markdown document
-    /// (top right for left-to-right text, top left for right-to-left).
-    private func layoutMarkdownSwitch(in bounds: NSRect, mode: MarkdownMode) {
-        guard let document = activeDocument, document.language.id == "markdown", document.isLoaded else {
-            markdownSwitch?.isHidden = true
-            return
-        }
-        let control: MarkdownModeSwitch
-        if let markdownSwitch {
-            control = markdownSwitch
-        } else {
-            control = MarkdownModeSwitch()
-            control.onSelect = { [weak self] in self?.setMarkdownMode($0) }
-            rootView.addSubview(control, positioned: .below, relativeTo: tabBar)
-            markdownSwitch = control
-        }
-        control.isHidden = false
-        control.mode = mode
-        let size = control.fittingSize
-        // Clear of the vertical scroller on the trailing side.
-        let margin: CGFloat = 22
-        let x = document.rightToLeft ? bounds.minX + margin : bounds.maxX - size.width - margin
-        control.frame = NSRect(x: x, y: bounds.maxY - editor.topInset - 10 - size.height, width: size.width, height: size.height)
+    private var contentHasFocus: Bool {
+        guard let responder = window?.firstResponder else { return false }
+        return responder === editor.textView || responder === markdownPreview?.textView
+    }
+
+    /// Gives the keyboard to the text on screen: the preview when it covers the editor.
+    func focusContent() {
+        let target = markdownMode == .preview ? markdownPreview?.textView ?? editor.textView : editor.textView
+        if window?.firstResponder !== target { window?.makeFirstResponder(target) }
     }
 
     private func ensurePreview() -> MarkdownPreview {
@@ -213,7 +195,6 @@ extension EditorWindowController {
         preview.onOpenFile = { [weak self] url in self?.open([url]) }
         // Below the floating tab and status bars.
         rootView.addSubview(preview.scrollView, positioned: .above, relativeTo: editor.view)
-        if let markdownSwitch { rootView.addSubview(markdownSwitch, positioned: .below, relativeTo: tabBar) }
         rootView.addSubview(preview.divider, positioned: .above, relativeTo: preview.scrollView)
         markdownPreview = preview
         return preview

@@ -251,10 +251,14 @@ final class EditorTextView: NSTextView {
         replace(range: lines, with: result, select: true)
     }
 
+    /// The document's one font, colour and direction. Text put in as a bare string would copy its
+    /// neighbour's instead: none in an empty document, or a substitute font after Persian text.
+    var plainAttributes: [NSAttributedString.Key: Any] = [:]
+
     /// Replaces text as one undoable step, optionally selecting the new text.
     func replace(range: NSRange, with replacement: String, select: Bool = false, selection: NSRange? = nil) {
         guard shouldChangeText(in: range, replacementString: replacement) else { return }
-        textStorage?.replaceCharacters(in: range, with: replacement)
+        textStorage?.replaceCharacters(in: range, with: NSAttributedString(string: replacement, attributes: plainAttributes))
         didChangeText()
         if let selection {
             setSelectedRange(selection)

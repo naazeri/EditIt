@@ -138,6 +138,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate {
         let rtl = document.rightToLeft
         textView.isEditable = !document.isReadOnly
         textView.typingAttributes = style.attributes(for: document)
+        textView.plainAttributes = textView.typingAttributes
         textView.defaultParagraphStyle = style.paragraphStyle(rightToLeft: rtl)
         textView.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
         scrollView.userInterfaceLayoutDirection = rtl ? .rightToLeft : .leftToRight

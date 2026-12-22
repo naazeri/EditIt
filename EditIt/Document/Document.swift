@@ -39,6 +39,10 @@ final class Document {
     var language: Language = LanguageRegistry.plainText
     var languageOverridden = false
     var rightToLeft = false
+    /// The user set the direction, now or in an earlier session; otherwise it follows the text.
+    var directionChosen = false
+    /// Set while text is put in by the app with its format and direction already known.
+    var detectionPaused = false
     /// Per-file choices from the status bar; nil follows Settings.
     var highlightOverride: Bool?
     var wrapOverride: Bool?
@@ -137,7 +141,7 @@ final class Document {
     }
 
     /// Puts loaded text into the storage. Undo history is cleared; the text counts as saved.
-    func apply(_ file: LoadedFile, attributes: [NSAttributedString.Key: Any], heavyLineLength: Int) {
+    func apply(_ file: LoadedFile, attributes: [NSAttributedString.Key: Any]) {
         let text = file.decoded.text
         state = .unloaded  // keeps the edit observer out of a whole-text replacement
         syntax = nil
@@ -152,15 +156,15 @@ final class Document {
         lineEnding = file.decoded.lineEnding
         hasMixedLineEndings = file.decoded.hasMixedLineEndings
         longestLine = file.decoded.longestLine
-        isHeavy = file.decoded.longestLine > heavyLineLength || file.totalSize > 20 * 1_048_576
+        isHeavy = Self.isHeavy(file)
         state = file.isPartial ? .partial(totalSize: file.totalSize) : .loaded
         fileModificationDate = file.modificationDate
         fileSize = file.totalSize
-        if !languageOverridden, let url = fileURL {
-            let firstLine = text.prefix(200).split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first
-            language = LanguageRegistry.detect(fileName: url.lastPathComponent, firstLine: firstLine)
-        }
         markSaved()
+    }
+
+    static func isHeavy(_ file: LoadedFile) -> Bool {
+        file.decoded.longestLine > 20_000 || file.totalSize > 20 * 1_048_576
     }
 
     /// An untitled buffer, or a new file that doesn't exist on disk yet.
@@ -212,7 +216,8 @@ final class Document {
         fileURL = url.standardizedFileURL
         self.encoding = encoding
         self.lineEnding = lineEnding
-        if renamed, !languageOverridden { language = LanguageRegistry.detect(fileName: url.lastPathComponent) }
+        // A name that doesn't tell the format keeps the one found from the text.
+        if renamed, !languageOverridden, !formatFollowsText { language = LanguageRegistry.detect(fileName: url.lastPathComponent) }
         markSaved()
     }
 

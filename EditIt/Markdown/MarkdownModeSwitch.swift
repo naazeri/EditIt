@@ -1,27 +1,31 @@
 import AppKit
 import EditItCore
 
-/// Two joined buttons, Raw and Preview, floating over a Markdown document. The chosen one is
-/// highlighted. At rest the whole control is faint and slightly transparent; it comes forward
-/// while the pointer is over it.
+/// Two joined buttons, Raw and Preview, in the bottom bar of a Markdown document. The chosen one
+/// is highlighted; side by side, both are.
 final class MarkdownModeSwitch: NSView {
     var onSelect: ((MarkdownMode) -> Void)?
     var mode: MarkdownMode = .source { didSet { if mode != oldValue { refresh() } } }
 
+    /// Icons without their names, for narrow windows.
+    var isCompact = false {
+        didSet {
+            guard isCompact != oldValue else { return }
+            raw.isCompact = isCompact
+            preview.isCompact = isCompact
+            needsLayout = true
+        }
+    }
+
     private let raw = Segment(title: "Raw", symbol: "chevron.left.forwardslash.chevron.right", mode: .source)
     private let preview = Segment(title: "Preview", symbol: "eye", mode: .preview)
-    private var hovered = false
-    private var area: NSTrackingArea?
-
-    private static let restAlpha: CGFloat = 0.45
 
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 7
+        layer?.cornerRadius = 6
         layer?.cornerCurve = .continuous
         layer?.borderWidth = 1
-        alphaValue = Self.restAlpha
         for segment in [raw, preview] {
             segment.onClick = { [weak self] in self?.onSelect?($0) }
             addSubview(segment)
@@ -29,6 +33,7 @@ final class MarkdownModeSwitch: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.radioGroup)
         setAccessibilityLabel("Markdown view")
+        toolTip = "Markdown preview (⇧⌘V)"
         refresh()
     }
 
@@ -36,8 +41,7 @@ final class MarkdownModeSwitch: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var fittingSize: NSSize {
-        let height: CGFloat = 24
-        return NSSize(width: raw.width + preview.width + 4, height: height)
+        NSSize(width: raw.width + preview.width + 4, height: 20)
     }
 
     override func layout() {
@@ -47,27 +51,7 @@ final class MarkdownModeSwitch: NSView {
         preview.frame = NSRect(x: 2 + raw.width, y: 2, width: preview.width, height: h)
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let area { removeTrackingArea(area) }
-        let new = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeInActiveApp, .inVisibleRect], owner: self)
-        addTrackingArea(new)
-        area = new
-    }
-
-    override func mouseEntered(with event: NSEvent) { setHovered(true) }
-    override func mouseExited(with event: NSEvent) { setHovered(false) }
-    override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    private func setHovered(_ value: Bool) {
-        hovered = value
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.15
-            animator().alphaValue = value ? 1 : Self.restAlpha
-        }
-    }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -76,7 +60,6 @@ final class MarkdownModeSwitch: NSView {
 
     private func refresh() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.85).cgColor
             layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.15).cgColor
         }
         raw.isSelected = mode == .source || mode == .split
@@ -88,7 +71,8 @@ private final class Segment: NSView {
     let mode: MarkdownMode
     var onClick: ((MarkdownMode) -> Void)?
     var isSelected = false { didSet { refresh() } }
-    let width: CGFloat
+    var isCompact = false { didSet { label.isHidden = isCompact } }
+    var width: CGFloat { isCompact ? 7 + 14 + 7 : 7 + 14 + 4 + ceil(label.intrinsicContentSize.width) + 7 }
     private let icon = NSImageView()
     private let label: NSTextField
 
@@ -98,10 +82,9 @@ private final class Segment: NSView {
         label.font = .systemFont(ofSize: 11, weight: .medium)
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 10, weight: .medium))
-        width = 10 + 14 + 4 + ceil(label.intrinsicContentSize.width) + 10
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 5
+        layer?.cornerRadius = 4
         layer?.cornerCurve = .continuous
         addSubview(icon)
         addSubview(label)
@@ -116,9 +99,9 @@ private final class Segment: NSView {
 
     override func layout() {
         super.layout()
-        icon.frame = NSRect(x: 10, y: (bounds.height - 14) / 2, width: 14, height: 14)
+        icon.frame = NSRect(x: 7, y: (bounds.height - 14) / 2, width: 14, height: 14)
         let h = label.intrinsicContentSize.height
-        label.frame = NSRect(x: 28, y: (bounds.height - h) / 2, width: bounds.width - 28 - 8, height: h)
+        label.frame = NSRect(x: 25, y: (bounds.height - h) / 2, width: bounds.width - 25 - 5, height: h)
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -130,7 +113,7 @@ private final class Segment: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.backgroundColor = isSelected ? NSColor.labelColor.withAlphaComponent(0.14).cgColor : NSColor.clear.cgColor
         }
-        let color: NSColor = isSelected ? .labelColor : NSColor.secondaryLabelColor.withAlphaComponent(0.55)
+        let color: NSColor = isSelected ? .labelColor : .secondaryLabelColor
         label.textColor = color
         icon.contentTintColor = color
         setAccessibilityValue(isSelected)
