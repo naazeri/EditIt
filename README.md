@@ -15,7 +15,7 @@ A light, fast, native text editor for macOS, written in Swift and AppKit.
 - **Format from the text**: paste Markdown, JSON, code and so on into an untitled tab, or open a file without an
   extension, and its format is set.
 - **Markdown preview** in place (⌘⇧V, or Raw | Preview in the bottom bar) or side by side (⌘K V), right-to-left
-  aware.
+  aware. Select all in the preview to delete the text or paste a new one over it.
 - **Themes**: three light and three dark, following the system or fixed.
 - **VS Code shortcuts**, tabs, session restore, crash recovery, large-file mode and an `editit` command.
 

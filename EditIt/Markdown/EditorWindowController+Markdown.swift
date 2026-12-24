@@ -1,11 +1,12 @@
 import AppKit
 import EditItCore
 
-/// The rendered Markdown view: a read-only text view, created the first time it's needed.
+/// The rendered Markdown view, created the first time it's needed. Its text can't be edited in
+/// place, but with all of it selected it can be deleted or replaced by pasting.
 @MainActor
 final class MarkdownPreview: NSObject, NSTextViewDelegate {
     let scrollView = NSScrollView()
-    let textView: NSTextView
+    let textView: PreviewTextView
     let divider = NSBox()
     /// Opens a link to another local file in a tab.
     var onOpenFile: ((URL) -> Void)?
@@ -138,12 +139,13 @@ extension EditorWindowController {
     private var settingsMarkdownMode: MarkdownMode { AppState.shared.settings.value.markdownMode }
 
     func markdownDocumentEdited(_ document: Document) {
-        guard document === activeDocument, markdownMode == .split, let preview = markdownPreview else { return }
+        guard document === activeDocument, markdownMode != .source, let preview = markdownPreview else { return }
         preview.pendingRender?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.renderMarkdown() }
         preview.pendingRender = work
         // Wait for a pause in typing; long documents wait a little longer.
-        let delay = document.storage.length > 200_000 ? 0.6 : 0.25
+        // Nobody types behind a full preview: a paste, delete or undo there shows at once.
+        let delay = markdownMode == .preview ? 0 : document.storage.length > 200_000 ? 0.6 : 0.25
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
@@ -193,12 +195,30 @@ extension EditorWindowController {
         let preview = MarkdownPreview()
         preview.apply(style: editor.style)
         preview.onOpenFile = { [weak self] url in self?.open([url]) }
+        preview.textView.source = self
         // Below the floating tab and status bars.
         rootView.addSubview(preview.scrollView, positioned: .above, relativeTo: editor.view)
         rootView.addSubview(preview.divider, positioned: .above, relativeTo: preview.scrollView)
         markdownPreview = preview
         return preview
     }
+
+    /// Whether deleting or pasting in the preview would act on the whole document.
+    fileprivate func canReplaceAll(from view: PreviewTextView) -> Bool {
+        guard let document = activeDocument, document.isLoaded, !document.isReadOnly else { return false }
+        return document.isEmpty || view.selectsEverything
+    }
+
+    /// Swaps the whole document for `text`, as one undoable edit.
+    fileprivate func replaceAllFromPreview(with text: String) {
+        guard let document = activeDocument else { return }
+        // A new text is read from its top.
+        markdownPreview?.document = nil
+        editor.textView.replace(range: NSRange(location: 0, length: document.storage.length), with: text,
+                                selection: NSRange(location: 0, length: 0))
+    }
+
+    fileprivate var documentUndoManager: UndoManager? { activeDocument?.undoManager }
 
     private func renderMarkdown() {
         guard let preview = markdownPreview, let document = activeDocument, document.isLoaded else { return }
@@ -214,7 +234,60 @@ extension EditorWindowController {
 
 /// NSTextView scrolls its caret into view whenever its frame changes (window resize, scroller
 /// appearing); a read-only preview should keep its reading position instead.
-private final class PreviewTextView: NSTextView {
+final class PreviewTextView: NSTextView {
+    fileprivate weak var source: EditorWindowController?
+
+    /// Rendered text has no exact place in the Markdown, so only a full selection can be edited.
+    fileprivate var selectsEverything: Bool {
+        let text = string as NSString
+        let selection = selectedRange()
+        guard selection.length > 0 else { return false }
+        // A drag over everything may miss the blank end.
+        let rest = text.substring(from: NSMaxRange(selection)) + text.substring(to: selection.location)
+        return rest.allSatisfy(\.isWhitespace)
+    }
+
+    override var undoManager: UndoManager? { source?.documentUndoManager ?? super.undoManager }
+
+    // A text view that isn't editable refuses these, so they go to the document's history here.
+    @objc func undo(_ sender: Any?) { undoManager?.undo() }
+    @objc func redo(_ sender: Any?) { undoManager?.redo() }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        switch item.action {
+        case #selector(paste(_:)):
+            source?.canReplaceAll(from: self) == true && NSPasteboard.general.availableType(from: [.string]) != nil
+        case #selector(delete(_:)):
+            source?.canReplaceAll(from: self) == true
+        case #selector(undo(_:)):
+            undoManager?.canUndo == true
+        case #selector(redo(_:)):
+            undoManager?.canRedo == true
+        default:
+            super.validateUserInterfaceItem(item)
+        }
+    }
+
+    override func paste(_ sender: Any?) { replaceAll(from: .general) }
+
+    func replaceAll(from pasteboard: NSPasteboard) {
+        guard let source, source.canReplaceAll(from: self), let text = pasteboard.string(forType: .string) else {
+            return NSSound.beep()
+        }
+        source.replaceAllFromPreview(with: TextCodec.normalizeLineEndings(text))
+    }
+
+    override func delete(_ sender: Any?) {
+        guard let source, source.canReplaceAll(from: self) else { return NSSound.beep() }
+        source.replaceAllFromPreview(with: "")
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let isDelete = event.specialKey == .delete || event.specialKey == .deleteForward || event.specialKey == .backspace
+        guard isDelete, event.modifierFlags.isDisjoint(with: [.command, .option, .control]) else { return super.keyDown(with: event) }
+        delete(nil)
+    }
+
     /// Responsive scrolling draws ahead of the visible area; with table cells laid out
     /// right to left it can leave rows partly undrawn. The preview is cheap to draw as it scrolls.
     override class var isCompatibleWithResponsiveScrolling: Bool { false }
