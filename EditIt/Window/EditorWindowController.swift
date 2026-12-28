@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import EditItCore
 
 /// A window: tab bar, editor and status bar. Holds the window's documents; the editor shows the
@@ -14,6 +15,16 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var watchers: [UUID: FileWatcher] = [:]
     let rootView = WindowRootView()
     var markdownPreview: MarkdownPreview?
+    // Read Aloud and dictation (EditorWindowController+Speech). All empty until first used.
+    var speechObservers: Set<AnyCancellable> = []
+    var speechShown = StatusBarView.Speech.idle
+    var dictationShown = StatusBarView.Dictation.off
+    /// The document being dictated into, while the microphone is on.
+    weak var dictatedDocument: Document?
+    var speechBar: SpeechBar?
+    var readingMarker: ReadingMarker?
+    var speakButton: SelectionSpeakButton?
+    var speakButtonWork: DispatchWorkItem?
     /// Set once the user agreed to close (or nothing needed saving).
     private var closeApproved = false
 
@@ -59,8 +70,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         tabBar.onSelect = { [weak self] in self?.select($0) }
         tabBar.onClose = { [weak self] in self?.closeTab(at: $0) }
         tabBar.onMove = { [weak self] from, to in self?.moveTab(from: from, to: to) }
+        tabBar.onTearOff = { [weak self] index, grip in self?.tearOffTab(at: index, holdingTabAt: grip) }
         tabBar.onNewTab = { [weak self] in self?.newUntitled() }
-        editor.onSelectionChange = { [weak self] in self?.updateStatus(); self?.app.sessionChanged(soon: false) }
+        editor.onSelectionChange = { [weak self] in
+            guard let self else { return }
+            self.updateStatus()
+            self.app.sessionChanged(soon: false)
+            self.selectionMoved(in: self.editor.textView)
+        }
         editor.onTextChange = { [weak self] in self?.updateStatus() }
         editor.onDropFiles = { [weak self] urls in self?.open(urls) }
         editor.onVisibleRangeChange = { [weak self] in self?.visibleRangeChanged() }
@@ -68,8 +85,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         statusBar.onLanguage = { [weak self] in self?.showLanguagePicker() }
         statusBar.onEncoding = { [weak self] in self?.showEncodingPicker() }
         statusBar.onLineEnding = { [weak self] in self?.showLineEndingPicker() }
-        statusBar.onHighlight = { [weak self] in self?.toggleHighlighting() }
+        statusBar.onHighlight = { [weak self] in self?.toggleShownHighlighting() }
         statusBar.onMarkdownMode = { [weak self] in self?.setMarkdownMode($0) }
+        statusBar.onReadAloud = { [weak self] in self?.readAloudAction(nil) }
+        statusBar.onDictate = { [weak self] in self?.dictateAction(nil) }
         statusBar.onPosition = { [weak self] in self?.showGoToLine() }
     }
 
@@ -84,10 +103,15 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             banner.frame = NSRect(x: 0, y: bounds.height - TabBarView.height - BannerView.height, width: bounds.width, height: BannerView.height)
             top += BannerView.height
         }
+        var bottom = StatusBarView.height
+        if let speechBar {
+            speechBar.frame = NSRect(x: 0, y: bottom, width: bounds.width, height: SpeechBar.height)
+            bottom += SpeechBar.height
+        }
         // The editor sits between the bars, never under them.
-        let content = NSRect(x: 0, y: StatusBarView.height, width: bounds.width,
-                             height: max(bounds.height - top - StatusBarView.height, 0))
+        let content = NSRect(x: 0, y: bottom, width: bounds.width, height: max(bounds.height - top - bottom, 0))
         layoutContent(in: content)
+        if speakButton?.isHidden == false, let view = selectedTextView { selectionMoved(in: view) }
     }
 
     // MARK: Opening
@@ -196,7 +220,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let limit = size > threshold ? prefixLimit : nil
         let encodingOverride = encoding ?? AppState.shared.fileState(for: url)?.encoding
         let finish: @MainActor (Result<LoadedFile, Error>) -> Void = { [weak self, weak document] result in
-            guard let self, let document else { return }
+            // Gone to another window meanwhile, which reads it itself.
+            guard let self, let document, self.documents.contains(where: { $0 === document }) else { return }
             switch result {
             case .success(let file):
                 document.detect(from: file)
@@ -251,6 +276,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     func select(_ index: Int) {
         guard documents.indices.contains(index) else { return }
+        if index != activeIndex { dictatedDocumentLeaves() }
         if index != activeIndex, let current = activeDocument, current.isLoaded { editor.captureViewState() }
         activeIndex = index
         let document = documents[index]
@@ -302,6 +328,40 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         app.sessionChanged(soon: true)
     }
 
+    /// Lets go of a tab without closing its document, for another window to adopt.
+    func giveAway(at index: Int) -> Document {
+        let document = documents[index]
+        if document === dictatedDocument { dictatedDocumentLeaves() }
+        if document === editor.document { editor.clear() }
+        watchers.removeValue(forKey: document.id)?.cancel()
+        // The colouring reports to this window; the next one sets up its own.
+        document.syntax = nil
+        if highlighter.document === document { highlighter.document = nil }
+        documents.remove(at: index)
+        if activeIndex > index || activeIndex >= documents.count { activeIndex = max(activeIndex - 1, 0) }
+        if !documents.isEmpty { select(activeIndex) }
+        // The player moves along with what it reads.
+        if !speechObservers.isEmpty { speechChanged() }
+        return document
+    }
+
+    func adopt(_ document: Document, at index: Int) {
+        if let current = activeDocument, current.isLoaded { editor.captureViewState() }
+        configureCallbacks(document)
+        documents.insert(document, at: min(index, documents.count))
+        if document.isLoaded { watch(document) }
+        if app.speechUsed { observeSpeech(); speechChanged() }
+        select(min(index, documents.count - 1))
+        app.sessionChanged(soon: true)
+    }
+
+    /// Closes the window after its last tab moved to another one.
+    func closeEmptied() {
+        guard documents.isEmpty else { return }
+        closeApproved = true
+        window?.close()
+    }
+
     func selectNextTab() { if documents.count > 1 { select((activeIndex + 1) % documents.count) } }
     func selectPreviousTab() { if documents.count > 1 { select((activeIndex - 1 + documents.count) % documents.count) } }
 
@@ -335,6 +395,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     private func removeDocument(at index: Int) {
         let document = documents[index]
+        if document === dictatedDocument { DictationController.shared.cancel() }
         if document === editor.document { editor.clear() }
         watchers.removeValue(forKey: document.id)?.cancel()
         app.documentClosed(document)
@@ -624,6 +685,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Status bar
 
     func updateStatus() {
+        readingMarker?.viewsChanged()
         guard let document = activeDocument else { return }
         var content = StatusBarView.Content()
         if document.isLoaded {
@@ -642,7 +704,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         content.lineEnding = document.lineEnding.label
         content.rightToLeft = document.rightToLeft
         content.readOnly = document.isReadOnly
-        content.highlighting = document.language.grammar == nil ? nil : editor.style.highlights(document)
+        content.speech = speechShown
+        content.dictation = dictationShown
+        content.highlighting = document.language.grammar == nil ? nil
+            : showsOnlyPreview ? settings.previewCodeHighlight : editor.style.highlights(document)
+        content.highlightsPreview = showsOnlyPreview
         if document.language.id == "markdown", document.isLoaded { content.markdownMode = document.markdownMode ?? .source }
         statusBar.update(content)
     }
@@ -659,6 +725,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         AppState.shared.updateFileState(for: document.fileURL) { $0.rightToLeft = document.rightToLeft }
         updateStatus()
         documentStyleChanged(document)
+    }
+
+    /// The bottom bar's palette: colours in the text, or behind `code` while only the preview shows.
+    private func toggleShownHighlighting() {
+        if showsOnlyPreview { AppState.shared.settings.update { $0.previewCodeHighlight.toggle() } } else { toggleHighlighting() }
     }
 
     func toggleHighlighting() {
@@ -736,6 +807,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private func visibleRangeChanged() {
         highlightVisibleRange()
         markdownEditorScrolled()
+        if editor.textView.selectedRange().length > 0 { selectionMoved(in: editor.textView) }
     }
 
     /// The bars are a shade off the editor background.
@@ -743,6 +815,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let bar = style.background.blended(withFraction: 0.05, of: style.theme.isDark ? .white : .black) ?? style.background
         tabBar.barColor = bar
         statusBar.barColor = bar
+        speechBar?.barColor = bar
     }
 
     func applyStyle(_ style: EditorStyle) {
@@ -795,6 +868,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         editor.clear()
         watchers.values.forEach { $0.cancel() }
         watchers.removeAll()
+        speakButtonWork?.cancel()
+        if dictatedDocument != nil { DictationController.shared.cancel() }
+        speechObservers.removeAll()
         for document in documents { app.documentClosed(document) }
         documents.removeAll()
         teardownHighlighting()

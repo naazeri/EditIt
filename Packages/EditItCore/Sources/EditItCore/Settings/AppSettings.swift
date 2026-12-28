@@ -32,6 +32,22 @@ public enum MarkdownMode: String, Codable, CaseIterable, Sendable {
     case source, preview, split
 }
 
+/// How the text shows what is being read aloud.
+public enum ReadAloudMarker: String, Codable, CaseIterable, Sendable {
+    case sentenceAndWord, sentence, word, underline, cursor, none
+
+    public var title: String {
+        switch self {
+        case .sentenceAndWord: "Sentence and Word"
+        case .sentence: "Sentence"
+        case .word: "Word"
+        case .underline: "Underline"
+        case .cursor: "Moving Cursor"
+        case .none: "Nothing"
+        }
+    }
+}
+
 public enum UpdateInterval: String, Codable, CaseIterable, Sendable {
     case daily, weekly, monthly
 
@@ -79,6 +95,19 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var largeFileThresholdMB = 10
     /// Markdown files open in the mode used last.
     public var markdownMode: MarkdownMode = .source
+    /// Whether the Markdown preview colours `inline code` and puts a box behind it.
+    public var previewCodeHighlight = false
+
+    // Read Aloud
+    /// Selected text gets a small button that reads it.
+    public var selectionReadButton = true
+    /// How fast the player goes; the voice keeps its pitch.
+    public var readAloudSpeed = 1.0
+    public var readAloudMarker = ReadAloudMarker.sentenceAndWord
+    public static let readAloudSpeeds = [0.75, 1, 1.25, 1.5, 1.75, 2]
+
+    // Dictation. No language: the one this Mac seems to be used in.
+    public var dictationLanguage: DictationText.Language?
 
     // App
     /// Closing the last window keeps the app running in the Dock, so the next file opens at once.
@@ -99,6 +128,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         fontZoom = Self.clampFontSize(fontSize + fontZoom) - fontSize
         lineSpacing = min(max(lineSpacing, 1.0), 2.5)
         tabSize = min(max(tabSize, 1), 16)
+        readAloudSpeed = min(max(readAloudSpeed, Self.readAloudSpeeds.first!), Self.readAloudSpeeds.last!)
         largeFileThresholdMB = min(max(largeFileThresholdMB, 1), 2048)
     }
 
@@ -108,6 +138,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case showLineNumbers, highlightCurrentLine, syntaxHighlighting, wrapMode, tabSize, insertSpaces, autoIndent
         case trimTrailingWhitespaceOnSave, ensureFinalNewlineOnSave
         case restoreSession, largeFileThresholdMB, markdownMode
+        case selectionReadButton, previewCodeHighlight, readAloudSpeed, readAloudMarker, dictationLanguage
         case keepRunningAfterLastWindowClosed
         case checkForUpdates, updateInterval
     }
@@ -137,6 +168,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         restoreSession = value(.restoreSession, d.restoreSession)
         largeFileThresholdMB = value(.largeFileThresholdMB, d.largeFileThresholdMB)
         markdownMode = value(.markdownMode, d.markdownMode)
+        selectionReadButton = value(.selectionReadButton, d.selectionReadButton)
+        readAloudSpeed = value(.readAloudSpeed, d.readAloudSpeed)
+        readAloudMarker = value(.readAloudMarker, d.readAloudMarker)
+        dictationLanguage = (try? c.decodeIfPresent(DictationText.Language.self, forKey: .dictationLanguage)) ?? nil
+        previewCodeHighlight = value(.previewCodeHighlight, d.previewCodeHighlight)
         keepRunningAfterLastWindowClosed = value(.keepRunningAfterLastWindowClosed, d.keepRunningAfterLastWindowClosed)
         checkForUpdates = value(.checkForUpdates, d.checkForUpdates)
         updateInterval = value(.updateInterval, d.updateInterval)

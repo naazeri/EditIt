@@ -41,7 +41,7 @@ final class MarkdownModeSwitch: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var fittingSize: NSSize {
-        NSSize(width: raw.width + preview.width + 4, height: 20)
+        NSSize(width: raw.width + preview.width + 4, height: 24)
     }
 
     override func layout() {

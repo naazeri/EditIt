@@ -15,9 +15,19 @@ A light, fast, native text editor for macOS, written in Swift and AppKit.
 - **Format from the text**: paste Markdown, JSON, code and so on into an untitled tab, or open a file without an
   extension, and its format is set.
 - **Markdown preview** in place (⌘⇧V, or Raw | Preview in the bottom bar) or side by side (⌘K V), right-to-left
-  aware. Select all in the preview to delete the text or paste a new one over it.
+  aware. Select all in the preview to delete the text or paste a new one over it. The palette in the
+  bottom bar highlights `inline code` in it (off by default).
+- **Read Aloud** (⌥⌘R, or the button in the bottom bar) in Persian, with the English words in it said in English,
+  or in English. Select text and a round button reads just that. Pause, go back or forward, and
+  play it up to twice as fast with the voice's pitch kept.
+  A soft mark follows the voice through the text, in one of five styles. The voice is a separate 490 MB download, offered
+  the first time, that you can pause or cancel; after that it works offline and your text never leaves the Mac.
+- **Dictation** (⇧⌘D, or the microphone in the bottom bar): speak Persian or English and EditIt writes it at the
+  cursor, with punctuation. It works offline with a separate 32 MB download; your voice never leaves the Mac.
 - **Themes**: three light and three dark, following the system or fixed.
-- **VS Code shortcuts**, tabs, session restore, crash recovery, large-file mode and an `editit` command.
+- **Tabs like a browser’s**: drag one along the strip to reorder it, out of the window to give it its own, or onto
+  another window’s tabs to move it there.
+- **VS Code shortcuts**, session restore, crash recovery, large-file mode and an `editit` command.
 
 Requires an Apple Silicon Mac with macOS 26 or later.
 
@@ -30,7 +40,8 @@ and drag **EditIt** to **Applications**. The app isn't notarized; if it doesn't 
 sudo xattr -d com.apple.quarantine /Applications/EditIt.app
 ```
 
-EditIt checks for updates once a day and asks before installing (Install, Skip This Version, Remind Me Later).
+EditIt checks for updates once a day, shows what changed and asks before installing (Install, Skip This Version,
+Remind Me Later). After an update it lists the new features once.
 
 ## Shortcuts
 
@@ -43,15 +54,18 @@ EditIt checks for updates once a day and asks before installing (Install, Skip T
 | Close tab · Reopen closed tab · Next tab | ⌘W · ⇧⌘T · ⌃Tab |
 | Right-to-left | ⇧⌘R |
 | Markdown preview · Preview to the side | ⇧⌘V · ⌘K V |
+| Read aloud, or stop · Read the selection | ⌥⌘R · ⌥⇧⌘R |
+| Pause or go on reading · Dictate | ⌥⌘P · ⇧⌘D |
 | Word wrap | ⌥Z |
 | Font size bigger / smaller / reset | ⌘+ / ⌘− / ⌘0 |
 
 ## Build from source
 
-Needs Xcode 26+ and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+Needs Xcode 26+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [Rust](https://rustup.rs) (for the speech
+engines; `scripts/build-speech.sh` tells how to keep Rust inside the `build` folder).
 
 ```bash
-scripts/build.sh            # debug build, grammars included
+scripts/build.sh            # debug build, grammars and speech engines included
 scripts/build.sh release    # signed release build, .dmg and .zip in build/
 ```
 
@@ -61,3 +75,6 @@ Unit tests: `cd Packages/EditItCore && swift test`.
 ## License
 
 MIT. Grammars are under their own licenses (MIT), from the tree-sitter projects listed in `Grammars/grammars.txt`.
+Read Aloud uses the [Pokka](https://github.com/bgub/pokka) voice and engine (Apache 2.0).
+Dictation uses [TinyASR](https://github.com/dkaraush/tinyasr), so its engine, the separate program `editit-listen`
+(source in [Speech/editit-listen](Speech/editit-listen)), is under the GPL 3.0 or later. Details: [Speech/LICENSES.md](Speech/LICENSES.md).

@@ -10,6 +10,8 @@ final class MarkdownPreview: NSObject, NSTextViewDelegate {
     let divider = NSBox()
     /// Opens a link to another local file in a tab.
     var onOpenFile: ((URL) -> Void)?
+    /// The selection changed, or scrolled.
+    var onSelectionMove: (() -> Void)?
     /// The document whose rendering is showing, and the text length it was rendered from.
     weak var document: Document?
     var pendingRender: DispatchWorkItem?
@@ -37,7 +39,13 @@ final class MarkdownPreview: NSObject, NSTextViewDelegate {
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.drawsBackground = true
         divider.boxType = .separator
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification,
+                                               object: scrollView.contentView)
     }
+
+    @objc private func scrolled() { if textView.selectedRange().length > 0 { onSelectionMove?() } }
+    func textViewDidChangeSelection(_ notification: Notification) { onSelectionMove?() }
 
     func apply(style: EditorStyle) {
         scrollView.backgroundColor = style.background
@@ -76,6 +84,8 @@ extension EditorWindowController {
         guard let document = activeDocument, document.language.id == "markdown" else { return .source }
         return document.markdownMode ?? .source
     }
+
+    var showsOnlyPreview: Bool { markdownMode == .preview }
 
     /// Places the editor and, for Markdown, the preview inside the window's content area.
     func layoutContent(in bounds: NSRect) {
@@ -166,6 +176,7 @@ extension EditorWindowController {
     }
 
     private func applyMarkdownMode(focus: Bool) {
+        speakButton?.isHidden = true
         let mode = markdownMode
         // Hiding the view that has the keyboard would hand it to a button in the bottom bar.
         let hadFocus = contentHasFocus
@@ -196,6 +207,9 @@ extension EditorWindowController {
         preview.apply(style: editor.style)
         preview.onOpenFile = { [weak self] url in self?.open([url]) }
         preview.textView.source = self
+        preview.onSelectionMove = { [weak self, weak preview] in
+            if let preview { self?.selectionMoved(in: preview.textView) }
+        }
         // Below the floating tab and status bars.
         rootView.addSubview(preview.scrollView, positioned: .above, relativeTo: editor.view)
         rootView.addSubview(preview.divider, positioned: .above, relativeTo: preview.scrollView)
@@ -234,7 +248,7 @@ extension EditorWindowController {
 
 /// NSTextView scrolls its caret into view whenever its frame changes (window resize, scroller
 /// appearing); a read-only preview should keep its reading position instead.
-final class PreviewTextView: NSTextView {
+final class PreviewTextView: MixedTextView {
     fileprivate weak var source: EditorWindowController?
 
     /// Rendered text has no exact place in the Markdown, so only a full selection can be edited.
@@ -245,6 +259,19 @@ final class PreviewTextView: NSTextView {
         // A drag over everything may miss the blank end.
         let rest = text.substring(from: NSMaxRange(selection)) + text.substring(to: selection.location)
         return rest.allSatisfy(\.isWhitespace)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event)
+        menu?.addReadAloud()
+        return menu
+    }
+
+    /// Across Persian and English words AppKit selects what lies visually between two points, as
+    /// pieces that skip text; reading or copying needs one stretch.
+    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+        let whole = ranges.dropFirst().reduce(ranges[0].rangeValue) { NSUnionRange($0, $1.rangeValue) }
+        super.setSelectedRanges([NSValue(range: whole)], affinity: affinity, stillSelecting: stillSelecting)
     }
 
     override var undoManager: UndoManager? { source?.documentUndoManager ?? super.undoManager }
@@ -310,7 +337,7 @@ final class PreviewTextView: NSTextView {
 /// the next cell's lines are higher up again. Scrolling then asked to draw a band inside a tall
 /// cell and got nothing back, leaving rows half drawn. Here every line of a table row counts as
 /// the whole row, which does go down with the text.
-nonisolated private final class PreviewLayoutManager: NSLayoutManager {
+nonisolated private final class PreviewLayoutManager: EditorLayoutManager {
     override func glyphRange(forBoundingRect bounds: NSRect, in container: NSTextContainer) -> NSRange {
         let range = super.glyphRange(forBoundingRect: bounds, in: container)
         return range.union(rowAwareRange(bounds, laidOut: numberOfGlyphs) ?? range)

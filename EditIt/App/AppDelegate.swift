@@ -101,6 +101,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             NotificationCenter.default.addObserver(self, selector: #selector(self.appDidBecomeActive),
                                                    name: NSApplication.didBecomeActiveNotification, object: nil)
         }
+        // Recovering lost text comes first; the news can wait for the next launch.
+        if !crashed {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { WhatsNewWindow.showAfterUpdate() }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
             self?.updates = UpdateChecker()
         }
@@ -213,9 +217,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: Windows
 
     @discardableResult
-    func newWindow() -> EditorWindowController {
+    func newWindow(frame: NSRect? = nil) -> EditorWindowController {
         let controller = EditorWindowController(style: style, autosaveFrame: windows.isEmpty)
-        if let previous = currentWindow?.window, let window = controller.window {
+        if let frame, let window = controller.window {
+            // Already under the pointer: it shouldn't zoom into view.
+            window.animationBehavior = .none
+            window.setFrame(frame, display: false)
+        } else if let previous = currentWindow?.window, let window = controller.window {
             window.setFrame(previous.frame, display: false)
             window.setFrameTopLeftPoint(window.cascadeTopLeft(from: NSPoint(x: previous.frame.minX, y: previous.frame.maxY)))
         }
@@ -269,7 +277,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func documentEdited(_ document: Document) { recovery.documentEdited(document) }
     func documentSaved(_ document: Document) { recovery.documentSaved(document) }
-    func documentClosed(_ document: Document) { recovery.documentClosed(document) }
+    func documentClosed(_ document: Document) {
+        recovery.documentClosed(document)
+        if speechUsed, SpeechController.shared.document === document { SpeechController.shared.stop() }
+    }
+    /// Set by the first reading, so closing a tab doesn't set up speech for nothing.
+    var speechUsed = false
 
     func documentDirtyStateChanged() {
         let anyDirty = windows.contains { $0.documents.contains(where: \.isDirty) }
@@ -408,6 +421,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func installCommandLineTool(_ sender: Any?) { CLIInstaller.install() }
+
+    @objc func showWhatsNew(_ sender: Any?) { WhatsNewWindow.show() }
 
     @objc func showProjectPage(_ sender: Any?) {
         NSWorkspace.shared.open(URL(string: "https://github.com/\(UpdateChecker.repository)")!)

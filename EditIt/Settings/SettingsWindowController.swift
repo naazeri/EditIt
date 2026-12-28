@@ -22,6 +22,7 @@ final class SettingsWindowController: NSWindowController {
         pane("Editor", "character.cursor.ibeam", EditorPane())
         pane("Appearance", "paintpalette", AppearancePane())
         pane("Files", "doc.text", FilesPane())
+        pane("Speech", "waveform", SpeechPane())
         pane("Updates", "arrow.triangle.2.circlepath", UpdatesPane())
         let window = NSWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable]
@@ -184,6 +185,7 @@ private struct AppearancePane: View {
                 Row(note: "Colors code in 18 languages. Each file can override this from the status bar.") {
                     Toggle("Syntax highlighting", isOn: model.binding(\.syntaxHighlighting))
                 }
+                Toggle("Highlight `code` in the Markdown preview", isOn: model.binding(\.previewCodeHighlight))
             }
         }
         .formStyle(.grouped)
@@ -221,6 +223,80 @@ private struct FilesPane: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+private struct SpeechPane: View {
+    @ObservedObject private var store = AppState.shared.settings
+    private let model = SettingsModel.shared
+
+    var body: some View {
+        Form {
+            Section("Read Aloud") {
+                DownloadRow(store: .voice, title: "Voice",
+                            note: "Persian and English, by Pokka. It works offline: your text never leaves this Mac.")
+                Row(note: "The voice keeps its pitch at every speed.") {
+                    Picker("Speed", selection: Binding(get: { store.value.readAloudSpeed }, set: { SpeechController.shared.speed = $0 })) {
+                        ForEach(AppSettings.readAloudSpeeds, id: \.self) { Text("\($0.formatted())×").tag($0) }
+                    }
+                }
+                Row(note: "It moves along with the voice.") {
+                    Picker("Show the place in the text with", selection: Binding(get: { store.value.readAloudMarker }, set: { SpeechController.shared.marker = $0 })) {
+                        ForEach(ReadAloudMarker.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                }
+                Row(note: "⌥⌘R reads the whole text, ⌥⇧⌘R only what’s selected, ⌥⌘P pauses.") {
+                    Toggle("Show a button next to selected text", isOn: model.binding(\.selectionReadButton))
+                }
+            }
+            Section("Dictation") {
+                DownloadRow(store: .dictation, title: "Dictation model",
+                            note: "Persian and English, by TinyASR. It works offline: your voice never leaves this Mac and isn’t kept.")
+                Row(note: "⇧⌘D turns the microphone on and off. What you say is written at the cursor.") {
+                    Picker("Spoken language", selection: Binding(get: { DictationController.language }, set: { DictationController.shared.change(to: $0) })) {
+                        ForEach(DictationText.Language.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                }
+            }
+            Section {
+                Link("Voice, model and engine licenses", destination: URL(string: "https://github.com/\(UpdateChecker.repository)/blob/main/Speech/LICENSES.md")!)
+                    .font(.caption)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// A speech model with its download, or Remove once it's here.
+private struct DownloadRow: View {
+    @ObservedObject var store: VoiceStore
+    let title: String
+    let note: String
+
+    var body: some View {
+        Row(note: store.failure ?? note) {
+            HStack {
+                Text("\(title) (\(store.sizeLabel))")
+                Spacer()
+                switch store.state {
+                case .missing:
+                    if store.hasPartial { Button("Discard") { store.remove() } }
+                    Button(store.hasPartial ? "Continue Download" : "Download") { store.download() }
+                case .downloading(let fraction), .paused(let fraction):
+                    ProgressView(value: fraction).frame(width: 100)
+                    Text("\(Int(fraction * 100))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 38, alignment: .trailing)
+                    Button("Cancel") { store.cancel() }
+                    if store.state == .paused(fraction) {
+                        Button("Resume") { store.resume() }
+                    } else {
+                        Button("Pause") { store.pause() }
+                    }
+                case .ready:
+                    Text("Installed").foregroundStyle(.secondary)
+                    Button("Remove") { store.remove() }
+                }
+            }
+        }
     }
 }
 

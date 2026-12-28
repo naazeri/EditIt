@@ -42,7 +42,10 @@ jobs:
         run: cd Packages/EditItCore && swift test
 
       - name: Install build tools
-        run: brew install xcodegen
+        run: |
+          brew install xcodegen
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
 
       - name: Import the signing certificate
         env:
@@ -102,6 +105,8 @@ jobs:
             echo "<sparkle:minimumSystemVersion>$minos</sparkle:minimumSystemVersion>"
             echo '<description sparkle:format="markdown"><![CDATA['
             sed 's/]]>/]] >/g' "docs/release-notes/$GITHUB_REF_NAME.md"
+            echo
+            echo "[Notes of earlier versions](https://github.com/$GITHUB_REPOSITORY/releases)"
             echo ']]></description>'
             echo "<enclosure url=\"https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$zip\" $signature type=\"application/octet-stream\"/>"
             echo '</item>'

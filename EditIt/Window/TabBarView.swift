@@ -8,7 +8,8 @@ struct TabItem: Equatable {
 }
 
 /// The tab strip at the top of the window, on a solid bar, sharing the title bar with the
-/// window buttons. Tabs can be clicked, closed (button or middle click) and dragged to reorder.
+/// window buttons. Tabs can be clicked, closed (button or middle click) and dragged: along the
+/// strip to reorder, out of it to a window of their own.
 final class TabBarView: NSView {
     static let height: CGFloat = 38
 
@@ -16,6 +17,8 @@ final class TabBarView: NSView {
     var onClose: ((Int) -> Void)?
     var onMove: ((Int, Int) -> Void)?
     var onNewTab: (() -> Void)?
+    /// A tab was dragged off the strip: its index, and where on the tab it's held.
+    var onTearOff: ((Int, CGFloat) -> Void)?
     /// Room left for the window buttons (less in full screen).
     var leadingInset: CGFloat = 78 { didSet { needsLayout = true } }
 
@@ -56,12 +59,31 @@ final class TabBarView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let cursorArea { removeTrackingArea(cursorArea) }
-        let area = NSTrackingArea(rect: .zero, options: [.cursorUpdate, .activeAlways, .inVisibleRect], owner: self)
+        let area = NSTrackingArea(rect: .zero, options: [.cursorUpdate, .mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
         addTrackingArea(area)
         cursorArea = area
     }
     override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+
+    // The strip lies in the title bar, where macOS itself moves the window for any drag, whatever
+    // the views there say: the window went along with a dragged tab. It can't while the pointer is
+    // over a tab. (Programs that post events straight to the app don't show this; a mouse does.)
+    override func mouseEntered(with event: NSEvent) { holdWindow(event.locationInWindow) }
+    override func mouseMoved(with event: NSEvent) { holdWindow(event.locationInWindow) }
+    override func mouseExited(with event: NSEvent) { if NSEvent.pressedMouseButtons == 0 { window?.isMovable = true } }
+
+    /// Looks again at what is under the pointer, after the tabs moved or a drag ended.
+    func pointerSettled() {
+        if let window { holdWindow(window.mouseLocationOutsideOfEventStream) }
+    }
+
+    private func holdWindow(_ point: NSPoint) {
+        guard let window, NSEvent.pressedMouseButtons == 0 else { return }
+        let onStrip = strip.convert(point, from: nil)
+        let overTab = bounds.contains(convert(point, from: nil)) && tabViews.contains { $0.frame.contains(onStrip) }
+        if window.isMovable == overTab { window.isMovable = !overTab }
+    }
 
     /// The bar's background (a shade of the editor's).
     var barColor: NSColor {
@@ -74,6 +96,7 @@ final class TabBarView: NSView {
         self.items = items
         selectedIndex = selected
         if structureChanged {
+            dragIndex = nil
             tabViews.forEach { $0.removeFromSuperview() }
             tabViews = items.indices.map { _ in
                 let view = TabItemView()
@@ -100,9 +123,11 @@ final class TabBarView: NSView {
         let width = min(max(available / count, 110), 220)
         let height: CGFloat = 28
         let y = floor((bounds.height - height) / 2)
-        for (index, view) in tabViews.enumerated() {
+        // A dragged tab stays under the pointer.
+        for (index, view) in tabViews.enumerated() where index != dragIndex {
             view.frame = NSRect(x: CGFloat(index) * (width + 2), y: y, width: width, height: height)
         }
+        pointerSettled()
         strip.frame = NSRect(x: 0, y: 0, width: max(CGFloat(tabViews.count) * (width + 2), scroll.bounds.width), height: bounds.height)
     }
 
@@ -148,6 +173,41 @@ final class TabBarView: NSView {
         dragIndex = nil
         view.layer?.zPosition = 0
         needsLayout = true
+    }
+
+    /// Whether a point (in window coordinates) is far enough from the strip to take the tab off it.
+    /// The only tab has nowhere to go on the strip: it takes its window along at once.
+    fileprivate func isOff(_ point: NSPoint) -> Bool {
+        tabViews.count == 1 || !bounds.insetBy(dx: -30, dy: -24).contains(convert(point, from: nil))
+    }
+
+    fileprivate func tearOff(_ view: TabItemView) {
+        guard let index = dragIndex else { return }
+        endDrag(view)
+        layoutSubtreeIfNeeded()
+        onTearOff?(index, dragOffset)
+    }
+
+    // MARK: Dropping a tab from another window
+
+    private let dropMark = NSView()
+
+    /// Where a tab dropped at `point` (in window coordinates) would go; nil away from the strip.
+    func dropIndex(at point: NSPoint) -> Int? {
+        guard bounds.contains(convert(point, from: nil)) else { return nil }
+        let x = strip.convert(point, from: nil).x
+        return tabViews.firstIndex { x < $0.frame.midX } ?? tabViews.count
+    }
+
+    /// Shows where a tab would land, or nothing.
+    func showDrop(at index: Int?) {
+        guard let index else { return dropMark.removeFromSuperview() }
+        dropMark.wantsLayer = true
+        dropMark.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        dropMark.layer?.cornerRadius = 1.5
+        if dropMark.superview !== strip { strip.addSubview(dropMark) }
+        let x = tabViews.indices.contains(index) ? tabViews[index].frame.minX - 2 : (tabViews.last?.frame.maxX ?? 0)
+        dropMark.frame = NSRect(x: max(x, 0), y: 6, width: 3, height: bounds.height - 12)
     }
 
     fileprivate func stripDoubleClicked() { onNewTab?() }
@@ -285,11 +345,19 @@ private final class TabItemView: NSView {
     override func mouseDragged(with event: NSEvent) {
         if pressedOnClose { updateCloseHover(event); return }
         guard let bar, let start = mouseDownPoint, let point = superview?.convert(event.locationInWindow, from: nil) else { return }
-        if !dragging, abs(point.x - start.x) > 4 {
+        if !dragging, hypot(point.x - start.x, point.y - start.y) > 4 {
             dragging = true
             bar.beginDrag(self, at: start)
         }
-        if dragging { bar.continueDrag(self, at: point) }
+        guard dragging else { return }
+        if bar.isOff(event.locationInWindow) {
+            // The rest of the drag, up to the release, happens in there.
+            dragging = false
+            mouseDownPoint = nil
+            bar.tearOff(self)
+        } else {
+            bar.continueDrag(self, at: point)
+        }
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -299,6 +367,7 @@ private final class TabItemView: NSView {
             return
         }
         if dragging { bar?.endDrag(self) }
+        bar?.pointerSettled()
         dragging = false
         mouseDownPoint = nil
     }

@@ -114,6 +114,17 @@ extension EditorWindowController: NSMenuItemValidation {
             let mode = document?.markdownMode ?? .source
             item.state = (item.action == #selector(toggleMarkdownSplitAction(_:)) ? mode == .split : mode == .preview) ? .on : .off
             return document?.language.id == "markdown"
+        case #selector(readAloudAction(_:)):
+            item.title = speechShown == .reading ? "Stop Reading" : "Read Aloud"
+            return document?.isLoaded == true
+        case #selector(readSelectionAction(_:)):
+            return selectedTextView != nil
+        case #selector(pauseReadingAction(_:)):
+            item.title = speechShown == .reading && SpeechController.shared.isPaused ? "Resume Reading" : "Pause Reading"
+            return speechShown == .reading
+        case #selector(dictateAction(_:)):
+            item.title = dictationShown == .on ? "Stop Dictating" : "Dictate"
+            return editable
         case #selector(revealInFinder(_:)), #selector(copyPath(_:)):
             return document?.fileURL != nil
         case #selector(revertDocumentToSaved(_:)):

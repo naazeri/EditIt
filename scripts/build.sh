@@ -20,6 +20,7 @@ extra=()
 [[ -n "${SPARKLE_PUBLIC_KEY:-}" ]] && extra+=("SPARKLE_PUBLIC_KEY=$SPARKLE_PUBLIC_KEY")
 [[ -f .sparkle-public-key ]] && extra+=("SPARKLE_PUBLIC_KEY=$(cat .sparkle-public-key)")
 scripts/build-grammars.sh | grep -v "^Grammars ready" || true
+scripts/build-speech.sh
 log=build/xcodebuild.log
 if ! xcodebuild -project EditIt.xcodeproj -scheme EditIt -configuration $config \
   -derivedDataPath build/DerivedData.noindex "${actions[@]}" "${extra[@]}" > $log 2>&1; then
@@ -49,8 +50,9 @@ if [[ $config == Release ]]; then
     echo "warning: signing identity \"$identity\" not found, signing ad-hoc (folder permissions reset with every update)"
     identity=-
   fi
-  # Grammar libraries first, then the frameworks, then the app itself.
+  # Grammar libraries and the speech engines first, then the frameworks, then the app itself.
   for lib in "$app/Contents/Frameworks/Grammars/"*.dylib(N); do codesign --force --sign "$identity" "$lib"; done
+  for engine in "$app/Contents/Helpers/"*; do codesign --force --sign "$identity" "$engine"; done
   codesign --force --deep --sign "$identity" "$app"
   unregister "$app"
 

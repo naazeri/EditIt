@@ -338,7 +338,7 @@ struct MarkdownRenderer {
             copy.baseWritingDirection = rightToLeft ? .rightToLeft : .leftToRight
             var content = range
             if content.length > 0, string.character(at: NSMaxRange(content) - 1) == 0x0A { content.length -= 1 }
-            let cellRTL = firstStrongDirection(string.substring(with: content))
+            let cellRTL = cellDirection(string.substring(with: content), rightToLeft: rightToLeft)
             if let cellRTL, cellRTL != rightToLeft, content.length > 0 {
                 if copy.alignment == .natural { copy.alignment = cellRTL ? .right : .left }
                 let attributes = text.attributes(at: content.location, effectiveRange: nil)
@@ -349,6 +349,15 @@ struct MarkdownRenderer {
                 text.addAttribute(.paragraphStyle, value: copy, range: range)
             }
         }
+    }
+
+    /// In a right-to-left table a cell with any Persian/Arabic/Hebrew in it reads right to left,
+    /// even when it starts with an English word ("live برای شما"); only a cell without any reads
+    /// left to right. In a left-to-right table the first letter decides.
+    private static func cellDirection(_ text: String, rightToLeft: Bool) -> Bool? {
+        let first = firstStrongDirection(text)
+        guard rightToLeft, first == false else { return first }
+        return text.unicodeScalars.contains { firstStrongDirection(String($0)) == true }
     }
 
     // MARK: Fonts
@@ -436,8 +445,10 @@ struct MarkdownRenderer {
         var font = attributes[.font] as? NSFont ?? bodyFont
         if inline.contains(.code) {
             font = monoFont
-            attributes[.backgroundColor] = style.theme.currentLine.color.blended(withFraction: 0.5, of: style.foreground.withAlphaComponent(0.15)) ?? style.theme.currentLine.color
-            attributes[.foregroundColor] = style.color(for: .string)
+            if style.settings.previewCodeHighlight {
+                attributes[.backgroundColor] = style.theme.currentLine.color.blended(withFraction: 0.5, of: style.foreground.withAlphaComponent(0.15)) ?? style.theme.currentLine.color
+                attributes[.foregroundColor] = style.color(for: .string)
+            }
         }
         if inline.contains(.stronglyEmphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
         if inline.contains(.emphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }

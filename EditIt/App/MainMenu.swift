@@ -156,6 +156,11 @@ enum MainMenuBuilder {
         menu.addItem(item("Syntax Highlighting for This File", #selector(EditorWindowController.toggleHighlightAction(_:))))
         menu.addItem(item("Syntax Highlighting", #selector(AppDelegate.toggleHighlightingGlobally(_:))))
         menu.addItem(.separator())
+        menu.addItem(item("Read Aloud", #selector(EditorWindowController.readAloudAction(_:)), "r", [.command, .option]))
+        menu.addItem(item("Read Selection", #selector(EditorWindowController.readSelectionAction(_:)), "r", [.command, .option, .shift]))
+        menu.addItem(item("Pause Reading", #selector(EditorWindowController.pauseReadingAction(_:)), "p", [.command, .option]))
+        menu.addItem(item("Dictate", #selector(EditorWindowController.dictateAction(_:)), "d", [.command, .shift]))
+        menu.addItem(.separator())
         menu.addItem(item("Markdown Preview", #selector(EditorWindowController.toggleMarkdownPreviewAction(_:)), "v", [.command, .shift]))
         menu.addItem(item("Markdown Preview to the Side   ⌘K V", #selector(EditorWindowController.toggleMarkdownSplitAction(_:))))
         menu.addItem(.separator())
@@ -186,6 +191,7 @@ enum MainMenuBuilder {
 
     private static func helpMenu() -> NSMenu {
         let menu = NSMenu(title: "Help")
+        menu.addItem(item("What’s New", #selector(AppDelegate.showWhatsNew(_:))))
         menu.addItem(item("EditIt on GitHub", #selector(AppDelegate.showProjectPage(_:))))
         return menu
     }

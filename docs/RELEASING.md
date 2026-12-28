@@ -17,9 +17,13 @@ Each release has a `.dmg`, a `.zip` and `appcast.xml` (the feed the built-in upd
 ## Each release
 
 1. Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml` (the build number must go up).
-2. Write `docs/release-notes/v<version>.md` (what's new). Install steps, the quarantine fix and checksums
+2. Write `docs/release-notes/v<version>.md` (what's new). The update dialog shows it all; the What's New window after the
+   update shows only the bold start of each item under "What's new", so those must make sense alone. Install steps, the quarantine fix and checksums
    are added by the workflow.
 3. Commit, then run `scripts/release.sh`. It tags the version and pushes as the `naazeri` account
    (`scripts/gh-naazeri.sh` switches `gh` back to `enolightit` afterwards).
+
+The speech engines (`Speech/editit-speak`, `Speech/editit-listen`) are built from source by `scripts/build-speech.sh`, on GitHub too. When their
+Rust packages change, update `Speech/LICENSES.md`. `editit-listen` is GPL: every published build needs its source in the repository.
 
 Local release build without publishing: `scripts/build.sh release` → `build/EditIt-<version>-macOS-arm64.{dmg,zip}`.

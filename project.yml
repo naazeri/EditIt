@@ -22,8 +22,8 @@ settings:
     SWIFT_VERSION: "6.0"
     ARCHS: arm64
     MACOSX_DEPLOYMENT_TARGET: "26.0"
-    MARKETING_VERSION: "1.2.1"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "1.3.0"
+    CURRENT_PROJECT_VERSION: "7"
     DEAD_CODE_STRIPPING: YES
     # Sparkle's EdDSA public key (not secret). Empty in development builds, which turns the
     # updater off; set it once the key exists (see docs/RELEASING.md).
@@ -39,6 +39,10 @@ targets:
           - "**/*.md"
           - "Support/editit"
       - path: EditIt/Support/editit
+        buildPhase: resources
+      # For the What's New window.
+      - path: docs/release-notes
+        type: folder
         buildPhase: resources
     dependencies:
       - package: EditItCore
@@ -69,6 +73,10 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           "$SRCROOT/scripts/build-grammars.sh" --install "$TARGET_BUILD_DIR/$WRAPPER_NAME"
+      - name: Copy speech engine
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/scripts/build-speech.sh" --install "$TARGET_BUILD_DIR/$WRAPPER_NAME"
 
 schemes:
   EditIt:

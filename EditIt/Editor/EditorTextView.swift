@@ -3,7 +3,7 @@ import EditItCore
 
 /// The text view: plain text only, no substitutions or spell checking, with current-line
 /// highlight, auto-indent and soft tabs.
-final class EditorTextView: NSTextView {
+final class EditorTextView: MixedTextView {
     var currentLineColor: NSColor?
     var tabSize = 4
     var insertSpaces = true
@@ -56,6 +56,12 @@ final class EditorTextView: NSTextView {
 
     override var acceptsFirstResponder: Bool { true }
 
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event)
+        menu?.addReadAloud()
+        return menu
+    }
+
     // MARK: Current line
 
     override func drawBackground(in rect: NSRect) {
@@ -83,53 +89,6 @@ final class EditorTextView: NSTextView {
         rect.size.width = bounds.width
         rect.origin.y += textContainerOrigin.y
         return rect
-    }
-
-    // MARK: Mouse selection
-
-    /// The text view leaves points in its inset margins to the clip view behind it, so a press
-    /// at the very edge of a line, where a right-to-left line starts, selected nothing.
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        if let hit = super.hitTest(point) { return hit }
-        return !isHidden && frame.contains(point) ? self : nil
-    }
-
-    /// Where a plain click-and-drag started, while the mouse is down.
-    private var dragAnchor: Int?
-
-    /// AppKit selects what lies visually between the press and the mouse, as one range per
-    /// direction run. In right-to-left lines with English words those pieces overlap, leave
-    /// gaps across wrapped lines, and only the last one shows and gets copied. A plain drag here
-    /// selects the text from the character where the press was to the one under the mouse, as
-    /// any editor does. Shift-click extends from the selection's far end; column (⌥) and ⌘
-    /// selections stay AppKit's.
-    override func mouseDown(with event: NSEvent) {
-        let flags = event.modifierFlags.intersection([.shift, .option, .command, .control])
-        let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
-        if event.clickCount == 1 && flags.isEmpty {
-            dragAnchor = index
-        } else if event.clickCount == 1 && flags == .shift && selectedRanges.count == 1 {
-            // Shift extends the selection: its far end stays put.
-            let selection = selectedRange()
-            dragAnchor = index < selection.location ? NSMaxRange(selection) : selection.location
-        } else {
-            dragAnchor = nil
-        }
-        defer { dragAnchor = nil }
-        super.mouseDown(with: event)
-    }
-
-    private func draggedRange() -> NSRange? {
-        guard let anchor = dragAnchor, let event = NSApp.currentEvent, let window else { return nil }
-        let location: NSPoint
-        switch event.type {
-        case .leftMouseDown, .leftMouseDragged, .leftMouseUp: location = event.locationInWindow
-        case .periodic: location = window.mouseLocationOutsideOfEventStream   // autoscrolling
-        default: return nil
-        }
-        let point = convert(location, from: nil)
-        let current = min(characterIndexForInsertion(at: point), (string as NSString).length)
-        return NSRange(location: min(anchor, current), length: abs(current - anchor))
     }
 
     // MARK: Keyboard selection
@@ -162,35 +121,8 @@ final class EditorTextView: NSTextView {
     override func moveWordLeftAndModifySelection(_ sender: Any?) { extendSelection(moveWordLeft) }
     override func moveWordRightAndModifySelection(_ sender: Any?) { extendSelection(moveWordRight) }
 
-    /// Double- and triple-click drags keep AppKit's word and line steps, as one stretch of text
-    /// from the first piece it selects to the last.
-    private func spannedMouseSelection(_ ranges: [NSValue]) -> [NSValue]? {
-        guard ranges.count > 1, let event = NSApp.currentEvent,
-              [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .periodic].contains(event.type),
-              event.modifierFlags.intersection([.option, .command]).isEmpty else { return nil }
-        let values = ranges.map(\.rangeValue)
-        let start = values.map(\.location).min()!, end = values.map { NSMaxRange($0) }.max()!
-        return [NSValue(range: NSRange(location: start, length: end - start))]
-    }
-
-    /// Ranges that overlap or touch are one selection; separate ones stay separate.
-    static func merged(_ ranges: [NSValue]) -> [NSValue] {
-        guard ranges.count > 1 else { return ranges }
-        let sorted = ranges.map(\.rangeValue).sorted { $0.location < $1.location }
-        var result: [NSRange] = [sorted[0]]
-        for range in sorted.dropFirst() {
-            if range.location <= NSMaxRange(result[result.count - 1]) {
-                result[result.count - 1] = NSUnionRange(result[result.count - 1], range)
-            } else {
-                result.append(range)
-            }
-        }
-        return result.count == ranges.count ? ranges : result.map { NSValue(range: $0) }
-    }
-
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
-        let chosen = draggedRange().map { [NSValue(range: $0)] } ?? spannedMouseSelection(ranges) ?? Self.merged(ranges)
-        super.setSelectedRanges(chosen, affinity: affinity, stillSelecting: stillSelecting)
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         guard currentLineColor != nil else { return }
         let newRect = currentLineRect() ?? .zero
         if newRect != lastLineRect {
@@ -299,42 +231,5 @@ final class EditorTextView: NSTextView {
 
     private func fileURLs(_ info: NSDraggingInfo) -> [URL] {
         (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
-    }
-}
-
-/// Mouse hit testing that knows right-to-left lines.
-///
-/// For a point past either end of a line, AppKit picks the nearest glyph and says the point
-/// is past it, as if the line ran left to right. Beyond the right edge of a right-to-left line
-/// that gives the character after the rightmost glyph: the end of an English run that starts the
-/// line, or the second letter of a Persian one, instead of the line's start. Dragging a
-/// selection to either edge then stopped at the wrong place. Here the right edge of a
-/// right-to-left line is its start and the left edge its end.
-nonisolated final class EditorLayoutManager: NSLayoutManager {
-    override func glyphIndex(for point: NSPoint, in container: NSTextContainer,
-                             fractionOfDistanceThroughGlyph fraction: UnsafeMutablePointer<CGFloat>?) -> Int {
-        let glyph = super.glyphIndex(for: point, in: container, fractionOfDistanceThroughGlyph: fraction)
-        guard let edge = rightToLeftEdge(at: point, near: glyph, in: container) else { return glyph }
-        fraction?.pointee = edge.fraction
-        return edge.glyph
-    }
-
-    private func rightToLeftEdge(at point: NSPoint, near glyph: Int, in container: NSTextContainer)
-        -> (glyph: Int, fraction: CGFloat)? {
-        guard glyph < numberOfGlyphs, let storage = textStorage else { return nil }
-        var lineGlyphs = NSRange()
-        let line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: &lineGlyphs, withoutAdditionalLayout: true)
-        guard point.y >= line.minY, point.y < line.maxY else { return nil }
-        var characters = characterRange(forGlyphRange: lineGlyphs, actualGlyphRange: nil)
-        let text = storage.string as NSString
-        if characters.length > 0, text.character(at: NSMaxRange(characters) - 1) == 0x0A { characters.length -= 1 }
-        guard characters.length > 0,
-              let style = storage.attribute(.paragraphStyle, at: characters.location, effectiveRange: nil) as? NSParagraphStyle,
-              style.baseWritingDirection == .rightToLeft else { return nil }
-        let glyphs = glyphRange(forCharacterRange: characters, actualCharacterRange: nil)
-        let extent = boundingRect(forGlyphRange: glyphs, in: container)
-        if point.x >= extent.maxX { return (glyphs.location, 0) }
-        if point.x <= extent.minX { return (NSMaxRange(glyphs) - 1, 1) }
-        return nil
     }
 }
