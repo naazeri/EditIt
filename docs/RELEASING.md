@@ -27,3 +27,5 @@ The speech engines (`Speech/editit-speak`, `Speech/editit-listen`) are built fro
 Rust packages change, update `Speech/LICENSES.md`. `editit-listen` is GPL: every published build needs its source in the repository.
 
 Local release build without publishing: `scripts/build.sh release` → `build/EditIt-<version>-macOS-arm64.{dmg,zip}`.
+
+The README's pictures and video are in `docs/images`, taken with sample Markdown files. Retake them when the window's look changes.

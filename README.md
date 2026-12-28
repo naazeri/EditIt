@@ -2,7 +2,18 @@
 
 # EditIt
 
-A light, fast, native text editor for macOS, written in Swift and AppKit.
+A light, fast, native text editor for macOS, written in Swift and AppKit, made for Persian and English side by side.
+
+<p align="center">
+  <a href="https://github.com/naazeri/EditIt/blob/main/docs/images/read-aloud-persian.mp4"><img src="docs/images/read-aloud-persian.gif" width="880" alt="EditIt reads a Persian Markdown file aloud while a soft highlight follows the voice"></a>
+  <br><em>Read Aloud in Persian. Click to watch it with sound.</em>
+</p>
+
+| Persian, right to left | English, text and preview side by side |
+|---|---|
+| <img src="docs/images/persian.png" alt="A Persian Markdown file in the dark theme, being read aloud"> | <img src="docs/images/english.png" alt="An English Markdown file in the light theme, with its preview beside it"> |
+
+## Features
 
 - **Instant**: opens in a blink, even after a force quit, and keeps running in the Dock with almost no memory
   after its last window closes.
@@ -19,9 +30,9 @@ A light, fast, native text editor for macOS, written in Swift and AppKit.
   bottom bar highlights `inline code` in it (off by default).
 - **Read Aloud** (⌥⌘R, or the button in the bottom bar) in Persian, with the English words in it said in English,
   or in English. Select text and a round button reads just that. Pause, go back or forward, and
-  play it up to twice as fast with the voice's pitch kept.
-  A soft mark follows the voice through the text, in one of five styles. The voice is a separate 490 MB download, offered
-  the first time, that you can pause or cancel; after that it works offline and your text never leaves the Mac.
+  play it up to twice as fast with the voice's pitch kept. A soft highlight follows the voice through the text, in
+  one of five styles or none. The voice is a separate 490 MB download, offered the first time, that you can pause or
+  cancel; after that it works offline and your text never leaves the Mac.
 - **Dictation** (⇧⌘D, or the microphone in the bottom bar): speak Persian or English and EditIt writes it at the
   cursor, with punctuation. It works offline with a separate 32 MB download; your voice never leaves the Mac.
 - **Themes**: three light and three dark, following the system or fixed.
@@ -41,7 +52,8 @@ sudo xattr -d com.apple.quarantine /Applications/EditIt.app
 ```
 
 EditIt checks for updates once a day, shows what changed and asks before installing (Install, Skip This Version,
-Remind Me Later). After an update it lists the new features once.
+Remind Me Later). After an update it lists the new features once; Help → What’s New
+shows them again.
 
 ## Shortcuts
 
