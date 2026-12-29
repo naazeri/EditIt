@@ -48,6 +48,32 @@ public enum ReadAloudMarker: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// Where the player sits while something is read aloud.
+public enum PlayerPlace: String, Codable, CaseIterable, Sendable {
+    case bottomBar, floating, row
+
+    public var title: String {
+        switch self {
+        case .bottomBar: "In the Bottom Bar"
+        case .floating: "Floating over the Text"
+        case .row: "In a Row of Its Own"
+        }
+    }
+}
+
+/// What the voice can be saved as.
+public enum AudioFileFormat: String, Codable, CaseIterable, Sendable {
+    case m4a, ogg, mp3
+
+    public var title: String {
+        switch self {
+        case .m4a: "M4A (AAC)"
+        case .ogg: "OGG (Opus)"
+        case .mp3: "MP3"
+        }
+    }
+}
+
 public enum UpdateInterval: String, Codable, CaseIterable, Sendable {
     case daily, weekly, monthly
 
@@ -97,6 +123,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var markdownMode: MarkdownMode = .source
     /// Whether the Markdown preview colours `inline code` and puts a box behind it.
     public var previewCodeHighlight = false
+    /// A Split button between Raw and Preview. Without it, ⌘- or ⌥-click on the other one shows both.
+    public var splitButton = true
 
     // Read Aloud
     /// Selected text gets a small button that reads it.
@@ -104,6 +132,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// How fast the player goes; the voice keeps its pitch.
     public var readAloudSpeed = 1.0
     public var readAloudMarker = ReadAloudMarker.sentenceAndWord
+    /// How many seconds the player's two buttons go.
+    public var readAloudBack = 10
+    public var readAloudForward = 10
+    public static let readAloudSkips = 1...60
+    public var playerPlace = PlayerPlace.bottomBar
+    /// The one chosen last for saving the voice.
+    public var audioFormat = AudioFileFormat.m4a
     public static let readAloudSpeeds = [0.75, 1, 1.25, 1.5, 1.75, 2]
 
     // Dictation. No language: the one this Mac seems to be used in.
@@ -123,12 +158,33 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     public static func clampFontSize(_ size: Double) -> Double { min(max(size, 6), 72) }
 
+    public static func clampSkip(_ seconds: Int) -> Int { min(max(seconds, readAloudSkips.lowerBound), readAloudSkips.upperBound) }
+
+    /// Whether the text looks the same with both: they differ at most in the player, the Markdown view
+    /// or the bottom bar's buttons.
+    public func looksLike(_ other: AppSettings) -> Bool {
+        var same = self
+        same.markdownMode = other.markdownMode
+        same.splitButton = other.splitButton
+        same.selectionReadButton = other.selectionReadButton
+        same.readAloudSpeed = other.readAloudSpeed
+        same.readAloudMarker = other.readAloudMarker
+        same.readAloudBack = other.readAloudBack
+        same.readAloudForward = other.readAloudForward
+        same.playerPlace = other.playerPlace
+        same.audioFormat = other.audioFormat
+        same.dictationLanguage = other.dictationLanguage
+        return same == other
+    }
+
     public mutating func sanitize() {
         fontSize = Self.clampFontSize(fontSize)
         fontZoom = Self.clampFontSize(fontSize + fontZoom) - fontSize
         lineSpacing = min(max(lineSpacing, 1.0), 2.5)
         tabSize = min(max(tabSize, 1), 16)
         readAloudSpeed = min(max(readAloudSpeed, Self.readAloudSpeeds.first!), Self.readAloudSpeeds.last!)
+        readAloudBack = Self.clampSkip(readAloudBack)
+        readAloudForward = Self.clampSkip(readAloudForward)
         largeFileThresholdMB = min(max(largeFileThresholdMB, 1), 2048)
     }
 
@@ -138,7 +194,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case showLineNumbers, highlightCurrentLine, syntaxHighlighting, wrapMode, tabSize, insertSpaces, autoIndent
         case trimTrailingWhitespaceOnSave, ensureFinalNewlineOnSave
         case restoreSession, largeFileThresholdMB, markdownMode
-        case selectionReadButton, previewCodeHighlight, readAloudSpeed, readAloudMarker, dictationLanguage
+        case splitButton, selectionReadButton, previewCodeHighlight, readAloudSpeed, readAloudMarker, dictationLanguage
+        case readAloudBack, readAloudForward, playerPlace, audioFormat
         case keepRunningAfterLastWindowClosed
         case checkForUpdates, updateInterval
     }
@@ -171,8 +228,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
         selectionReadButton = value(.selectionReadButton, d.selectionReadButton)
         readAloudSpeed = value(.readAloudSpeed, d.readAloudSpeed)
         readAloudMarker = value(.readAloudMarker, d.readAloudMarker)
+        readAloudBack = value(.readAloudBack, d.readAloudBack)
+        readAloudForward = value(.readAloudForward, d.readAloudForward)
+        playerPlace = value(.playerPlace, d.playerPlace)
+        audioFormat = value(.audioFormat, d.audioFormat)
         dictationLanguage = (try? c.decodeIfPresent(DictationText.Language.self, forKey: .dictationLanguage)) ?? nil
         previewCodeHighlight = value(.previewCodeHighlight, d.previewCodeHighlight)
+        splitButton = value(.splitButton, d.splitButton)
         keepRunningAfterLastWindowClosed = value(.keepRunningAfterLastWindowClosed, d.keepRunningAfterLastWindowClosed)
         checkForUpdates = value(.checkForUpdates, d.checkForUpdates)
         updateInterval = value(.updateInterval, d.updateInterval)

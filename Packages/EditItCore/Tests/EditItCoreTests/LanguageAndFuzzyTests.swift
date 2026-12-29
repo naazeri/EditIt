@@ -72,6 +72,16 @@ import Testing
         #expect(try JSONDecoder().decode(AppSettings.self, from: data) == settings)
     }
 
+    @Test func onlySomeSettingsChangeTheText() {
+        let old = AppSettings()
+        var new = old
+        new.playerPlace = .floating
+        new.markdownMode = .split
+        #expect(new.looksLike(old))
+        new.fontSize += 1
+        #expect(!new.looksLike(old))
+    }
+
     @Test func emptyObject() throws {
         #expect(try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8)) == AppSettings())
     }

@@ -25,14 +25,19 @@ A light, fast, native text editor for macOS, written in Swift and AppKit, made f
   only when a file needs it.
 - **Format from the text**: paste Markdown, JSON, code and so on into an untitled tab, or open a file without an
   extension, and its format is set.
-- **Markdown preview** in place (⌘⇧V, or Raw | Preview in the bottom bar) or side by side (⌘K V), right-to-left
-  aware. Select all in the preview to delete the text or paste a new one over it. The palette in the
-  bottom bar highlights `inline code` in it (off by default).
+- **Markdown preview** in place (⌘⇧V, or Raw | Split | Preview in the bottom bar) or side by side (Split, ⌥⌘V, or
+  ⌘- or ⌥-click on the other one), right-to-left aware. Settings can hide the Split button. Select all in the preview
+  to delete the text or paste a new one over it. The palette in the bottom bar highlights `inline code` in it (off by
+  default).
 - **Read Aloud** (⌥⌘R, or the button in the bottom bar) in Persian, with the English words in it said in English,
-  or in English. Select text and a round button reads just that. Pause, go back or forward, and
-  play it up to twice as fast with the voice's pitch kept. A soft highlight follows the voice through the text, in
-  one of five styles or none. The voice is a separate 490 MB download, offered the first time, that you can pause or
-  cancel; after that it works offline and your text never leaves the Mac.
+  or in English. Select text and a round button reads just that. Pause, go back or forward (10 seconds, or
+  as many as you set), keep the player in the bottom bar, floating or in a row of its own, and play it up to twice
+  as fast with the voice's pitch kept. A soft highlight follows the voice through the text, in one of five styles or
+  none. The voice is a separate 490 MB download, offered the first time, that you can pause or cancel; after that it
+  works offline and your text never leaves the Mac.
+- **Save as Audio** (View menu, right-click or the player) puts the whole text or the selection in a sound file:
+  M4A, OGG or, with the `lame` command installed, MP3. It's made in the background, with its progress in the
+  bottom bar.
 - **Dictation** (⇧⌘D, or the microphone in the bottom bar): speak Persian or English and EditIt writes it at the
   cursor, with punctuation. It works offline with a separate 32 MB download; your voice never leaves the Mac.
 - **Themes**: three light and three dark, following the system or fixed.
@@ -65,7 +70,7 @@ shows them again.
 | Move line up/down · Copy line down · Delete line | ⌥↑ ⌥↓ · ⇧⌥↓ · ⇧⌘K |
 | Close tab · Reopen closed tab · Next tab | ⌘W · ⇧⌘T · ⌃Tab |
 | Right-to-left | ⇧⌘R |
-| Markdown preview · Preview to the side | ⇧⌘V · ⌘K V |
+| Markdown preview · Preview to the side | ⇧⌘V · ⌥⌘V or ⌘K V |
 | Read aloud, or stop · Read the selection | ⌥⌘R · ⌥⇧⌘R |
 | Pause or go on reading · Dictate | ⌥⌘P · ⇧⌘D |
 | Word wrap | ⌥Z |

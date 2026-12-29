@@ -22,6 +22,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     /// The document being dictated into, while the microphone is on.
     weak var dictatedDocument: Document?
     var speechBar: SpeechBar?
+    var floatingPlayer: FloatingPlayer?
     var readingMarker: ReadingMarker?
     var speakButton: SelectionSpeakButton?
     var speakButtonWork: DispatchWorkItem?
@@ -111,6 +112,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         // The editor sits between the bars, never under them.
         let content = NSRect(x: 0, y: bottom, width: bounds.width, height: max(bounds.height - top - bottom, 0))
         layoutContent(in: content)
+        placePlayer(over: content)
         if speakButton?.isHidden == false, let view = selectedTextView { selectionMoved(in: view) }
     }
 
@@ -710,6 +712,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             : showsOnlyPreview ? settings.previewCodeHighlight : editor.style.highlights(document)
         content.highlightsPreview = showsOnlyPreview
         if document.language.id == "markdown", document.isLoaded { content.markdownMode = document.markdownMode ?? .source }
+        content.splitButton = settings.splitButton
         statusBar.update(content)
     }
 
@@ -816,11 +819,20 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         tabBar.barColor = bar
         statusBar.barColor = bar
         speechBar?.barColor = bar
+        floatingPlayer?.barColor = bar
+    }
+
+    /// The buttons in the bottom bar, or the player's place, may have changed.
+    func barSettingsChanged() {
+        if !speechObservers.isEmpty { updateSpeechBar() }
+        updateStatus()
     }
 
     func applyStyle(_ style: EditorStyle) {
         window?.backgroundColor = style.background
         applyBarColors(style)
+        // Shown again below, at the same place and with the same selection.
+        editor.captureViewState()
         for document in documents { style.apply(to: document) }
         editor.applyStyle(style)
         if let document = activeDocument, document.isLoaded { editor.show(document) }

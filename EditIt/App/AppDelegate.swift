@@ -181,6 +181,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: Quit
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if SpeechExporter.shared.isWorking {
+            let alert = NSAlert()
+            alert.messageText = "“\(SpeechExporter.shared.name)” is still being saved"
+            alert.informativeText = "If you quit now, the sound file won't be made."
+            alert.addButton(withTitle: "Keep Saving")
+            alert.addButton(withTitle: "Quit")
+            // It may have ended while the question was open.
+            if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel }
+        }
         let dirty = windows.flatMap { window in window.documents.filter(\.isDirty).map { (window, $0) } }
         guard !dirty.isEmpty else { return .terminateNow }
         // Save the session first: the tabs are what's open now, whatever the user answers.
@@ -212,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         saveSessionNow()
         state.saveAll()
         recovery.endSession()
+        SpeechExporter.shared.quit()
     }
 
     // MARK: Windows
@@ -347,7 +357,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func settingsChanged() {
         applyAppearance()
-        restyle()
+        // Styling every open file again is slow in long ones, and these leave the text as it is.
+        if state.settings.value.looksLike(style.settings) {
+            for window in windows { window.barSettingsChanged() }
+        } else {
+            restyle()
+        }
         updates?.applySettings()
         menuNeedsUpdate()
     }

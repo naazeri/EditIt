@@ -220,6 +220,9 @@ private struct FilesPane: View {
                         Text("Source and preview side by side").tag(MarkdownMode.split)
                     }
                 }
+                Row(note: "⌘- or ⌥-click on Raw or Preview shows both side by side, with or without this button.") {
+                    Toggle("Show the Split button in the bottom bar", isOn: model.binding(\.splitButton))
+                }
             }
         }
         .formStyle(.grouped)
@@ -238,6 +241,13 @@ private struct SpeechPane: View {
                 Row(note: "The voice keeps its pitch at every speed.") {
                     Picker("Speed", selection: Binding(get: { store.value.readAloudSpeed }, set: { SpeechController.shared.speed = $0 })) {
                         ForEach(AppSettings.readAloudSpeeds, id: \.self) { Text("\($0.formatted())×").tag($0) }
+                    }
+                }
+                SecondsField(title: "Back button goes", value: model.binding(\.readAloudBack))
+                SecondsField(title: "Forward button goes", value: model.binding(\.readAloudForward))
+                Row(note: "In a narrow window it floats instead of sitting in the bottom bar. Drag it to move it.") {
+                    Picker("Show the player", selection: model.binding(\.playerPlace)) {
+                        ForEach(PlayerPlace.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                 }
                 Row(note: "It moves along with the voice.") {
@@ -264,6 +274,27 @@ private struct SpeechPane: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// A number of seconds to type or step through.
+private struct SecondsField: View {
+    let title: String
+    @Binding var value: Int
+
+    var body: some View {
+        let seconds = Binding(get: { value }, set: { value = AppSettings.clampSkip($0) })
+        HStack {
+            Text(title)
+            Spacer()
+            TextField(title, value: seconds, format: .number)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.trailing)
+                .frame(width: 44)
+            Text("seconds").foregroundStyle(.secondary)
+            Stepper(title, value: seconds, in: AppSettings.readAloudSkips).labelsHidden()
+        }
     }
 }
 

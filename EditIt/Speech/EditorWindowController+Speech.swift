@@ -16,13 +16,61 @@ extension EditorWindowController {
     }
 
     @objc func readSelectionAction(_ sender: Any?) {
-        guard let document = activeDocument, let view = selectedTextView else { return NSSound.beep() }
+        guard let text = selectedSpokenText else { return NSSound.beep() }
+        read(text, selection: true)
+    }
+
+    private var selectedSpokenText: String? {
+        guard let document = activeDocument, let view = selectedTextView else { return nil }
         if view === editor.textView {
             let text = view.selectedRanges.map { (view.string as NSString).substring(with: $0.rangeValue) }.joined(separator: "\n")
-            read(spokenText(text, of: document), selection: true)
-        } else if let selected = view.textStorage?.attributedSubstring(from: view.selectedRange()) {
-            // The preview shows text without Markdown's marks already.
-            read(document.rightToLeft ? Self.unmirrored(selected) : selected.string, selection: true)
+            return spokenText(text, of: document)
+        }
+        // The preview shows text without Markdown's marks already.
+        guard let selected = view.textStorage?.attributedSubstring(from: view.selectedRange()) else { return nil }
+        return document.rightToLeft ? Self.unmirrored(selected) : selected.string
+    }
+
+    // MARK: Saving the voice
+
+    /// Saves the selection, or else the whole document, as a sound file.
+    /// While one is being made, the same command cancels it.
+    @objc func saveAudioAction(_ sender: Any?) {
+        if SpeechExporter.shared.isWorking { return SpeechExporter.shared.cancel() }
+        guard let document = activeDocument, document.isLoaded else { return NSSound.beep() }
+        saveAudio(of: selectedSpokenText ?? spokenText(document.storage.string, of: document), from: document)
+    }
+
+    /// The player's button: saves what it's reading.
+    @objc func saveReadingAction(_ sender: Any?) {
+        if SpeechExporter.shared.isWorking { return statusBar.saving.showMenu() }
+        let speech = SpeechController.shared
+        guard speech.isReading, let document = speech.document else { return NSSound.beep() }
+        saveAudio(of: speech.text, from: document)
+    }
+
+    private func saveAudio(of text: String, from document: Document) {
+        guard text.unicodeScalars.contains(where: CharacterSet.alphanumerics.contains) else { return NSSound.beep() }
+        guard VoiceStore.voice.state == .ready else {
+            return offerDownload(of: .voice, title: "Download the voice?",
+                                 use: "To save text as sound, EditIt needs its Persian and English voice") { [weak self] in
+                self?.saveAudio(of: text, from: document)
+            }
+        }
+        guard let window else { return }
+        let panel = NSSavePanel()
+        panel.title = "Save as Audio"
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        let picker = AudioFormatPicker(panel)
+        panel.accessoryView = picker
+        panel.nameFieldStringValue = (document.displayName as NSString).deletingPathExtension + "." + picker.format.rawValue
+        panel.beginSheetModal(for: window) { [weak self] answer in
+            guard answer == .OK, let url = panel.url else { return }
+            AppState.shared.settings.update { $0.audioFormat = picker.format }
+            SpeechExporter.shared.save(text, as: picker.format, to: url) { [weak self] problem in
+                self?.showError("The sound could not be saved", detail: problem)
+            }
         }
     }
 
@@ -202,7 +250,7 @@ extension EditorWindowController {
         else { dictationShown = .off }
         if !DictationController.shared.isOn { dictatedDocument = nil }
         updateSpeechBar()
-        if speechBar is PlayerBar {
+        if showsPlayer {
             if readingMarker == nil { readingMarker = ReadingMarker(self) }
             readingMarker?.update()
         } else {
@@ -213,25 +261,54 @@ extension EditorWindowController {
         speakButton?.isReading = SpeechController.shared.isReading && SpeechController.shared.readsSelection
     }
 
-    /// The player or the dictation bar, in the window whose document it's for.
-    private func updateSpeechBar() {
+    /// Whether the player belongs in this window: what's read is one of its documents.
+    private var showsPlayer: Bool {
         let speech = SpeechController.shared
-        let reads = speech.isReading && documents.contains { $0 === speech.document }
+        return dictatedDocument == nil && speech.isReading && documents.contains { $0 === speech.document }
+    }
+
+    /// The dictation bar or the player's own row over the bottom bar, if there is one.
+    func updateSpeechBar() {
         let old = speechBar
         if dictatedDocument != nil {
             if !(speechBar is DictationBar) { speechBar = DictationBar() }
-        } else if reads {
-            if !(speechBar is PlayerBar) { speechBar = PlayerBar() }
+        } else if showsPlayer, AppState.shared.settings.value.playerPlace == .row {
+            if !(speechBar is PlayerRow) { speechBar = PlayerRow() }
         } else {
             speechBar = nil
         }
-        guard old !== speechBar else { return }
-        old?.removeFromSuperview()
-        if let speechBar {
-            speechBar.barColor = statusBar.barColor
-            rootView.addSubview(speechBar)
+        if old !== speechBar {
+            old?.removeFromSuperview()
+            if let speechBar {
+                speechBar.barColor = statusBar.barColor
+                rootView.addSubview(speechBar)
+            }
         }
         layoutRoot()
+    }
+
+    /// The player in the bottom bar or over the text, as part of the window's layout.
+    func placePlayer(over content: NSRect) {
+        let place = showsPlayer ? AppState.shared.settings.value.playerPlace : nil
+        // A narrow bottom bar has no room for it.
+        let fits = content.width >= 760
+        if place == .bottomBar, fits {
+            if statusBar.player == nil { statusBar.player = PlayerControls(inBottomBar: true) }
+        } else if statusBar.player != nil {
+            statusBar.player = nil
+        }
+        if place == .floating || place == .bottomBar && !fits {
+            let player = floatingPlayer ?? FloatingPlayer()
+            if floatingPlayer == nil {
+                player.barColor = statusBar.barColor
+                rootView.addSubview(player)
+                floatingPlayer = player
+            }
+            player.put(in: content)
+        } else {
+            floatingPlayer?.removeFromSuperview()
+            floatingPlayer = nil
+        }
     }
 
     // MARK: Button next to the selection
@@ -303,6 +380,7 @@ extension NSMenu {
         if items.last?.isSeparatorItem == false { addItem(.separator()) }
         addItem(withTitle: "Read Selection", action: #selector(EditorWindowController.readSelectionAction(_:)), keyEquivalent: "")
         addItem(withTitle: "Read Aloud", action: #selector(EditorWindowController.readAloudAction(_:)), keyEquivalent: "")
+        addItem(withTitle: "Save as Audio…", action: #selector(EditorWindowController.saveAudioAction(_:)), keyEquivalent: "")
         addItem(withTitle: "Dictate", action: #selector(EditorWindowController.dictateAction(_:)), keyEquivalent: "")
     }
 }

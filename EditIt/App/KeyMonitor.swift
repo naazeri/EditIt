@@ -24,16 +24,22 @@ final class KeyMonitor {
         if let started = chordStarted {
             chordStarted = nil
             if Date().timeIntervalSince(started) < 2 {
-                switch event.charactersIgnoringModifiers?.lowercased() {
-                case "v": window.toggleMarkdownPreview(split: true); return true
-                default: break
+                if Self.key(event, is: "v", at: 9) {
+                    window.toggleMarkdownPreview(split: true)
+                    return true
                 }
             }
         }
-        if flags == .command, event.charactersIgnoringModifiers == "k" {
+        if flags == .command, Self.key(event, is: "k", at: 40) {
             chordStarted = Date()
             return true
         }
         return false
+    }
+
+    /// Whether it's this letter's key; with a layout like Persian, the one where the letter usually is.
+    private static func key(_ event: NSEvent, is letter: String, at code: UInt16) -> Bool {
+        let typed = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        return typed == letter || event.keyCode == code && !typed.allSatisfy(\.isASCII)
     }
 }

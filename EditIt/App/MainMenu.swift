@@ -159,10 +159,11 @@ enum MainMenuBuilder {
         menu.addItem(item("Read Aloud", #selector(EditorWindowController.readAloudAction(_:)), "r", [.command, .option]))
         menu.addItem(item("Read Selection", #selector(EditorWindowController.readSelectionAction(_:)), "r", [.command, .option, .shift]))
         menu.addItem(item("Pause Reading", #selector(EditorWindowController.pauseReadingAction(_:)), "p", [.command, .option]))
+        menu.addItem(item("Save as Audio…", #selector(EditorWindowController.saveAudioAction(_:))))
         menu.addItem(item("Dictate", #selector(EditorWindowController.dictateAction(_:)), "d", [.command, .shift]))
         menu.addItem(.separator())
         menu.addItem(item("Markdown Preview", #selector(EditorWindowController.toggleMarkdownPreviewAction(_:)), "v", [.command, .shift]))
-        menu.addItem(item("Markdown Preview to the Side   ⌘K V", #selector(EditorWindowController.toggleMarkdownSplitAction(_:))))
+        menu.addItem(item("Markdown Preview to the Side", #selector(EditorWindowController.toggleMarkdownSplitAction(_:)), "v", [.command, .option]))
         menu.addItem(.separator())
         menu.addItem(item("Zoom In", #selector(AppDelegate.zoomIn(_:)), "+"))
         let zoomInAlt = item("Zoom In", #selector(AppDelegate.zoomIn(_:)), "=")
@@ -182,8 +183,15 @@ enum MainMenuBuilder {
         menu.addItem(item("Zoom", #selector(NSWindow.performZoom(_:))))
         menu.addItem(.separator())
         // ⌃Tab never reaches menus; KeyMonitor handles it. Shown here for discoverability.
-        menu.addItem(item("Show Next Tab   ⌃⇥", #selector(EditorWindowController.nextTab(_:)), "}", [.command, .shift]))
-        menu.addItem(item("Show Previous Tab   ⌃⇧⇥", #selector(EditorWindowController.previousTab(_:)), "{", [.command, .shift]))
+        menu.addItem(item("Show Next Tab", #selector(EditorWindowController.nextTab(_:)), "\t", [.control]))
+        menu.addItem(item("Show Previous Tab", #selector(EditorWindowController.previousTab(_:)), "\t", [.control, .shift]))
+        for (title, action, key) in [("Show Next Tab", #selector(EditorWindowController.nextTab(_:)), "}"),
+                                     ("Show Previous Tab", #selector(EditorWindowController.previousTab(_:)), "{")] {
+            let other = item(title, action, key, [.command, .shift])
+            other.isHidden = true
+            other.allowsKeyEquivalentWhenHidden = true
+            menu.addItem(other)
+        }
         menu.addItem(.separator())
         menu.addItem(item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))))
         return menu

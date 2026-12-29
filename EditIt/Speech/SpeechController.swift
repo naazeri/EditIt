@@ -21,9 +21,12 @@ final class SpeechController: ObservableObject {
     private(set) weak var document: Document?
     /// Whether only a selection is being read.
     private(set) var readsSelection = false
+    /// All of what's being read.
+    private(set) var text = ""
 
-    /// Sound made ahead of what's playing. Enough to never wait, little enough to stay small.
-    private static let secondsAhead = 20.0
+    /// Sound made ahead of what's playing. Enough to never wait and to go forward twice, little enough
+    /// to stay small.
+    private static var secondsAhead: Double { Double(max(20, AppState.shared.settings.value.readAloudForward * 2)) }
     /// Sound kept to go back to: 10 minutes are 29 MB.
     private static let secondsKept = 600.0
     private static let idleSeconds = 60.0
@@ -80,6 +83,7 @@ final class SpeechController: ObservableObject {
         self.document = document
         self.onError = onError
         readsSelection = selection
+        self.text = text
         readings += 1
         reader = SpeechReader(text)
         isReading = true
@@ -91,6 +95,7 @@ final class SpeechController: ObservableObject {
         reader = nil
         onError = nil
         document = nil
+        text = ""
         pendingIsWanted = false
         stopAudio()
         clips.removeAll()
@@ -169,22 +174,6 @@ final class SpeechController: ObservableObject {
         }
     }
 
-    /// Seconds of speech, at normal speed, as the player bar shows them.
-    struct Progress {
-        var position = 0.0
-        /// The part that can be played right now.
-        var ready = 0.0...0.0
-        /// How long it all is; a guess until the last sentence is made.
-        var total = 0.0
-    }
-
-    var progress: Progress {
-        let made = Double(made) / Self.rate, share = reader?.progress ?? 1
-        return Progress(position: Double(position) / Self.rate,
-                        ready: Double(clips.first?.start ?? 0) / Self.rate...made,
-                        total: reader == nil || share <= 0 ? made : max(made, made / share))
-    }
-
     /// The sentence being heard, for whoever shows it on screen.
     struct Sentence {
         /// Tells it from the others of this reading.
@@ -210,12 +199,10 @@ final class SpeechController: ObservableObject {
                         end: Double(clip.end - now) / pace)
     }
 
-    func skip(_ seconds: Double) { seek(to: Double(position) / Self.rate + seconds) }
-
-    /// Goes to a place, as far as the sound for it is there.
-    func seek(to seconds: Double) {
+    /// Goes back or forward, as far as the sound for it is there.
+    func skip(_ seconds: Int) {
         guard isReading, let first = clips.first else { return }
-        let target = min(max(Int(seconds * Self.rate), first.start), made)
+        let target = min(max(position + seconds * Int(Self.rate), first.start), made)
         if target == made, reader == nil, pending == nil { return stop() }
         heard = target
         defer { seeks += 1 }
@@ -403,7 +390,7 @@ final class SpeechController: ObservableObject {
 }
 
 /// The running engine: sentences go in as lines of JSON, sound comes back.
-private nonisolated final class SpeechProcess: @unchecked Sendable {
+nonisolated final class SpeechProcess: @unchecked Sendable {
     enum Event: Sendable {
         case sound(id: UInt32, Data)
         case ended
@@ -453,6 +440,12 @@ private nonisolated final class SpeechProcess: @unchecked Sendable {
 
     /// Without input the engine ends by itself.
     func finish() { try? input.close() }
+
+    /// Ends it at once, in the middle of a sentence too.
+    func stop() {
+        finish()
+        process.terminate()
+    }
 
     private static func read(_ handle: FileHandle, _ count: Int) -> Data? {
         var data = Data()

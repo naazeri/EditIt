@@ -114,6 +114,10 @@ import Testing
         #expect(try read(#"{"readAloudSpeed":9,"dictationLanguage":"xx"}"#).readAloudSpeed == 2)
         #expect(try read(#"{"dictationLanguage":"xx"}"#).dictationLanguage == nil)
         #expect(try read(#"{"dictationLanguage":"fa","readAloudSpeed":1.5}"#).dictationLanguage == .persian)
+        let odd = try read(#"{"readAloudBack":0,"readAloudForward":500,"playerPlace":"moon"}"#)
+        #expect(odd.readAloudBack == 1 && odd.readAloudForward == 60 && odd.playerPlace == .bottomBar)
+        #expect(try read(#"{"readAloudBack":7,"playerPlace":"floating"}"#).readAloudBack == 7)
+        #expect(try read(#"{"readAloudBack":7,"playerPlace":"floating"}"#).playerPlace == .floating)
     }
 
     /// Twice as fast must still be the same tone, as loud and without gaps.

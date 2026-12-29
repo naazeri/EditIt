@@ -2,7 +2,7 @@ import AppKit
 import EditItCore
 
 /// The bar at the bottom of the window: cursor position on the left; on the right the file's
-/// language, encoding and line endings (each opens a picker), highlighting, Read Aloud, Dictate, Raw | Preview for
+/// language, encoding and line endings (each opens a picker), highlighting, Read Aloud, Dictate, Raw | Split | Preview for
 /// Markdown and, last, the text direction button.
 final class StatusBarView: NSView {
     static let height: CGFloat = 38
@@ -28,6 +28,7 @@ final class StatusBarView: NSView {
         var highlightsPreview = false
         /// How a Markdown document is shown; nil for other files.
         var markdownMode: MarkdownMode?
+        var splitButton = true
         var readOnly = false
         var speech = Speech.idle
         var dictation = Dictation.off
@@ -43,6 +44,17 @@ final class StatusBarView: NSView {
     var onReadAloud: (() -> Void)?
     var onDictate: (() -> Void)?
 
+    /// The player, next to the cursor position, while something is read and it belongs here.
+    var player: PlayerControls? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            if let player { glass.contentView?.addSubview(player) }
+            needsLayout = true
+        }
+    }
+
+    /// Shown while the voice is being saved to a file.
+    let saving = SavingAudioButton()
     private let glass = SolidBox()
     private let position = StatusBarView.button("")
     private let readOnly = NSTextField(labelWithString: "Read-Only")
@@ -82,7 +94,7 @@ final class StatusBarView: NSView {
         addSubview(glass)
         readOnly.font = .systemFont(ofSize: 12)
         readOnly.textColor = .systemOrange
-        for view in [position, readOnly, highlight, markdownSwitch, dictate, speak, language, encoding, lineEnding, direction] as [NSView] {
+        for view in [position, saving, readOnly, highlight, markdownSwitch, dictate, speak, language, encoding, lineEnding, direction] as [NSView] {
             host.addSubview(view)
         }
         wire(position, #selector(positionClicked), "Go to Line (⌃G)")
@@ -96,6 +108,7 @@ final class StatusBarView: NSView {
         wire(direction, #selector(directionClicked), "Text direction (⇧⌘R)")
         direction.imagePosition = .imageLeading
         highlight.title = "Highlight"
+        saving.onChange = { [weak self] in self?.needsLayout = true }
     }
 
     @available(*, unavailable)
@@ -163,6 +176,7 @@ final class StatusBarView: NSView {
         dictate.setAccessibilityLabel(micTip)
         markdownSwitch.isHidden = content.markdownMode == nil
         if let mode = content.markdownMode { markdownSwitch.mode = mode }
+        markdownSwitch.hasSplitButton = content.splitButton
         needsLayout = true
     }
 
@@ -178,14 +192,23 @@ final class StatusBarView: NSView {
         }
         var x: CGFloat = 10
         x += place(position, x: x) + 8
-        if !readOnly.isHidden { _ = place(readOnly, x: x) }
+        if let player {
+            // Not moved by every digit of the position.
+            x = max(x, 104)
+            x += place(player, x: x) + 8
+        }
+        if !saving.isHidden {
+            x = max(x, 104)
+            x += place(saving, x: x) + 8
+        }
+        if !readOnly.isHidden { x += place(readOnly, x: x) + 8 }
         // Right side, laid out from the right edge so the direction button is always last.
         var right = bounds.width - 8
         let gap: CGFloat = 8
         let trailing = [direction, lineEnding, encoding, language, highlight, speak, dictate, markdownSwitch].filter { !$0.isHidden }
-        let used = (readOnly.isHidden ? position.frame.maxX : readOnly.frame.maxX) + gap
+        let used = x
         var sizes: [NSSize] = []
-        // Where it gets narrow, the names go first from the buttons, then from Raw and Preview.
+        // Where it gets narrow, the names go first from the buttons, then from Raw, Split and Preview.
         for step in 0...2 {
             showNames(step == 0)
             if markdownSwitch.isCompact != (step == 2) { markdownSwitch.isCompact = step == 2 }

@@ -119,6 +119,9 @@ extension EditorWindowController: NSMenuItemValidation {
             return document?.isLoaded == true
         case #selector(readSelectionAction(_:)):
             return selectedTextView != nil
+        case #selector(saveAudioAction(_:)):
+            item.title = SpeechExporter.shared.isWorking ? "Cancel Saving Audio" : selectedTextView == nil ? "Save as Audio…" : "Save Selection as Audio…"
+            return document?.isLoaded == true
         case #selector(pauseReadingAction(_:)):
             item.title = speechShown == .reading && SpeechController.shared.isPaused ? "Resume Reading" : "Pause Reading"
             return speechShown == .reading
