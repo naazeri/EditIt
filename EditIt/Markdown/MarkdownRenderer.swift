@@ -366,7 +366,7 @@ struct MarkdownRenderer {
     /// in Settings when it has Arabic letters (Vazirmatn, say), everywhere; otherwise Geeza Pro,
     /// inside tables only. Fallback inside an NSTextTable cell picks SF Arabic, and a cell set
     /// in SF Arabic throws the following cells of its row into the wrong columns (an AppKit bug).
-    private func assignArabicScriptFonts(_ text: NSMutableAttributedString) {
+    func assignArabicScriptFonts(_ text: NSMutableAttributedString) {
         let chosen = chosenArabicFont
         let string = text.string as NSString
         var cache: [String: NSFont] = [:]
@@ -431,7 +431,7 @@ struct MarkdownRenderer {
         return NSFont.systemFont(ofSize: size, weight: bold ? (size > base * 1.3 ? .bold : .semibold) : .regular)
     }
 
-    private var bodyFont: NSFont { proseFont(size: base, bold: false) }
+    var bodyFont: NSFont { proseFont(size: base, bold: false) }
     private var boldFont: NSFont { proseFont(size: base, bold: true) }
     private var italicFont: NSFont { NSFontManager.shared.convert(bodyFont, toHaveTrait: .italicFontMask) }
     private var monoFont: NSFont { EditorStyle.makeFont(name: style.settings.fontName, size: Double(base - 1)) }

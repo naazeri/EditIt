@@ -86,6 +86,9 @@ private struct GeneralPane: View {
                 Row(note: "Off: start with an empty window (fresh start).") {
                     Toggle("Reopen files from last time on launch", isOn: model.binding(\.restoreSession))
                 }
+                Row(note: "EditIt quits without asking to save. Your changes are there again next time, still unsaved. Closing a tab still asks.") {
+                    Toggle("Keep unsaved changes when quitting", isOn: model.binding(\.keepUnsavedChanges))
+                }
                 Row(note: "EditIt stays in the Dock with no windows open, so files open instantly.") {
                     Toggle("Keep running after the last window closes", isOn: model.binding(\.keepRunningAfterLastWindowClosed))
                 }
@@ -222,6 +225,15 @@ private struct FilesPane: View {
                 }
                 Row(note: "⌘- or ⌥-click on Raw or Preview shows both side by side, with or without this button.") {
                     Toggle("Show the Split button in the bottom bar", isOn: model.binding(\.splitButton))
+                }
+            }
+            Section("Subtitles") {
+                Row(note: "Also changes whenever you switch views, for .srt and .vtt files.") {
+                    Picker("Open subtitle files as", selection: model.binding(\.subtitleMode)) {
+                        Text("Source").tag(MarkdownMode.source)
+                        Text("Preview").tag(MarkdownMode.preview)
+                        Text("Source and preview side by side").tag(MarkdownMode.split)
+                    }
                 }
             }
         }

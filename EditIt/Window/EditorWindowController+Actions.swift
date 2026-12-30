@@ -109,11 +109,13 @@ extension EditorWindowController: NSMenuItemValidation {
             return document?.rightToLeft == false
         case #selector(toggleHighlightAction(_:)):
             item.state = document.map { editor.style.highlights($0) } == true ? .on : .off
-            return document?.language.grammar != nil
+            return document?.language.hasHighlighting == true
         case #selector(toggleMarkdownPreviewAction(_:)), #selector(toggleMarkdownSplitAction(_:)):
             let mode = document?.markdownMode ?? .source
             item.state = (item.action == #selector(toggleMarkdownSplitAction(_:)) ? mode == .split : mode == .preview) ? .on : .off
-            return document?.language.id == "markdown"
+            let kind = document?.language.isSubtitles == true ? "Subtitle" : "Markdown"
+            item.title = item.action == #selector(toggleMarkdownSplitAction(_:)) ? "\(kind) Preview to the Side" : "\(kind) Preview"
+            return document?.language.hasPreview == true
         case #selector(readAloudAction(_:)):
             item.title = speechShown == .reading ? "Stop Reading" : "Read Aloud"
             return document?.isLoaded == true

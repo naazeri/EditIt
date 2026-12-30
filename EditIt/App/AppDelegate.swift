@@ -74,10 +74,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Signpost.event("didFinishLaunching")
         Bench.mark("didFinishLaunching")
-        let crashed = recovery.startSession()
+        var kept: [UUID: UnsavedMeta] = [:], crashed = false
+        switch recovery.startSession() {
+        case .normal(let copies): kept = copies
+        case .crashed: crashed = true
+        }
         Bench.mark("recovery marker")
         if windows.isEmpty {
-            let restored = state.settings.value.restoreSession ? restoreSession() : false
+            let restored = restoreSession(kept: kept)
             if !launchURLs.isEmpty {
                 (restored ? currentWindow ?? newWindow() : newWindow()).open(launchURLs)
             } else if !restored {
@@ -110,19 +114,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    private func restoreSession() -> Bool {
-        let saved = state.session.value.windows
-        var restoredAny = false
-        for windowState in saved {
-            let existing = windowState.tabs.filter { FileManager.default.fileExists(atPath: $0.path) }
-            guard !existing.isEmpty else { continue }
-            var adjusted = windowState
-            adjusted.tabs = existing
-            adjusted.activeIndex = existing.firstIndex { $0.path == windowState.tabs[safe: windowState.activeIndex]?.path } ?? 0
-            newWindow().restore(adjusted)
-            restoredAny = true
+    /// Opens the last session's tabs, if Settings says so, and every document quit with unsaved changes.
+    private func restoreSession(kept: [UUID: UnsavedMeta]) -> Bool {
+        let reopening = state.settings.value.restoreSession
+        guard reopening || !kept.isEmpty else { return false }
+        var left = kept
+        let saved = state.session.value.restorable(kept: &left, reopening: reopening) { FileManager.default.fileExists(atPath: $0) }
+        for windowState in saved { newWindow().restore(windowState, kept: kept) }
+        if !left.isEmpty {
+            // No tab mentions them, but their text must not be lost.
+            let tabs = left.sorted { $0.value.date < $1.value.date }.map { TabState(path: $0.value.path ?? "", unsaved: $0.key) }
+            newWindow().restore(WindowState(tabs: tabs, activeIndex: 0), kept: kept)
         }
-        return restoredAny
+        return !windows.isEmpty
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -192,6 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         let dirty = windows.flatMap { window in window.documents.filter(\.isDirty).map { (window, $0) } }
         guard !dirty.isEmpty else { return .terminateNow }
+        if state.settings.value.keepUnsavedChanges, recovery.keep(dirty.map(\.1)) { return .terminateNow }
         // Save the session first: the tabs are what's open now, whatever the user answers.
         saveSessionNow()
         let reply: (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
@@ -286,9 +291,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func documentEdited(_ document: Document) { recovery.documentEdited(document) }
-    func documentSaved(_ document: Document) { recovery.documentSaved(document) }
+    func documentSaved(_ document: Document) { recovery.documentSettled(document) }
     func documentClosed(_ document: Document) {
-        recovery.documentClosed(document)
+        recovery.documentSettled(document)
         if speechUsed, SpeechController.shared.document === document { SpeechController.shared.stop() }
     }
     /// Set by the first reading, so closing a tab doesn't set up speech for nothing.

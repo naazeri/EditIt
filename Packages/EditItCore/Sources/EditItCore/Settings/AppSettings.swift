@@ -117,10 +117,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
     // Files
     /// Reopen the tabs that were open when the app last closed.
     public var restoreSession = true
+    /// Quitting doesn't ask about unsaved changes; they are back, still unsaved, at the next launch.
+    public var keepUnsavedChanges = false
     /// Files above this size open partly, read-only, until "Load Entire File".
     public var largeFileThresholdMB = 10
     /// Markdown files open in the mode used last.
     public var markdownMode: MarkdownMode = .source
+    /// The same for subtitles.
+    public var subtitleMode: MarkdownMode = .source
     /// Whether the Markdown preview colours `inline code` and puts a box behind it.
     public var previewCodeHighlight = false
     /// A Split button between Raw and Preview. Without it, ⌘- or ⌥-click on the other one shows both.
@@ -164,7 +168,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// or the bottom bar's buttons.
     public func looksLike(_ other: AppSettings) -> Bool {
         var same = self
+        same.keepUnsavedChanges = other.keepUnsavedChanges
         same.markdownMode = other.markdownMode
+        same.subtitleMode = other.subtitleMode
         same.splitButton = other.splitButton
         same.selectionReadButton = other.selectionReadButton
         same.readAloudSpeed = other.readAloudSpeed
@@ -193,7 +199,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case fontName, fontSize, fontZoom, lineSpacing
         case showLineNumbers, highlightCurrentLine, syntaxHighlighting, wrapMode, tabSize, insertSpaces, autoIndent
         case trimTrailingWhitespaceOnSave, ensureFinalNewlineOnSave
-        case restoreSession, largeFileThresholdMB, markdownMode
+        case restoreSession, keepUnsavedChanges, largeFileThresholdMB, markdownMode, subtitleMode
         case splitButton, selectionReadButton, previewCodeHighlight, readAloudSpeed, readAloudMarker, dictationLanguage
         case readAloudBack, readAloudForward, playerPlace, audioFormat
         case keepRunningAfterLastWindowClosed
@@ -223,8 +229,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         trimTrailingWhitespaceOnSave = value(.trimTrailingWhitespaceOnSave, d.trimTrailingWhitespaceOnSave)
         ensureFinalNewlineOnSave = value(.ensureFinalNewlineOnSave, d.ensureFinalNewlineOnSave)
         restoreSession = value(.restoreSession, d.restoreSession)
+        keepUnsavedChanges = value(.keepUnsavedChanges, d.keepUnsavedChanges)
         largeFileThresholdMB = value(.largeFileThresholdMB, d.largeFileThresholdMB)
         markdownMode = value(.markdownMode, d.markdownMode)
+        subtitleMode = value(.subtitleMode, d.subtitleMode)
         selectionReadButton = value(.selectionReadButton, d.selectionReadButton)
         readAloudSpeed = value(.readAloudSpeed, d.readAloudSpeed)
         readAloudMarker = value(.readAloudMarker, d.readAloudMarker)

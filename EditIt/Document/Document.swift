@@ -25,7 +25,7 @@ nonisolated enum LoadError: Error, LocalizedError {
 /// One open file (or untitled buffer): its text storage, undo history and how to write it back.
 /// Several tabs never share a document; the editor view swaps storages when the tab changes.
 final class Document {
-    let id = UUID()
+    let id: UUID
     private(set) var fileURL: URL?
     var untitledNumber = 1
 
@@ -69,6 +69,10 @@ final class Document {
     private var savedHash = 0
     private(set) var fileModificationDate: Date?
     private(set) var fileSize: Int64 = 0
+    /// Unsaved changes from the last time, while their text is still only in the store.
+    private(set) var waitingChanges: UnsavedMeta?
+    /// Has such changes, and hasn't been saved since.
+    private(set) var cameBackUnsaved = false
     /// Set while we write the file, so our own save isn't reported as an outside change.
     var isSaving = false
 
@@ -81,7 +85,9 @@ final class Document {
     var onEdit: ((Document, NSRange, Int) -> Void)?
     private var textObserver: TextObserver?
 
-    init(url: URL?) {
+    /// `id` is given for a document whose unsaved copy is stored under it.
+    init(url: URL?, id: UUID = UUID()) {
+        self.id = id
         fileURL = url?.standardizedFileURL
         if let url { language = LanguageRegistry.detect(fileName: url.lastPathComponent) }
         textObserver = TextObserver(document: self)
@@ -140,8 +146,36 @@ final class Document {
         return TextCodec.encodingFromExtendedAttribute(value)
     }
 
-    /// Puts loaded text into the storage. Undo history is cleared; the text counts as saved.
-    func apply(_ file: LoadedFile, attributes: [NSAttributedString.Key: Any]) {
+    /// Unsaved changes from the last time come back when the tab is first shown.
+    func restoreLater(_ changes: UnsavedMeta) {
+        waitingChanges = changes
+        untitledNumber = changes.untitledNumber ?? untitledNumber
+        if let known = LanguageRegistry.language(id: changes.languageID) { language = known }
+        languageOverridden = changes.languageOverridden ?? languageOverridden
+        rightToLeft = changes.rightToLeft
+        directionChosen = changes.directionChosen ?? directionChosen
+        highlightOverride = changes.highlighting
+        wrapOverride = changes.wrap
+        encoding = changes.encoding
+        lineEnding = changes.lineEnding
+        fileModificationDate = changes.fileDate
+        fileSize = changes.fileSize ?? 0
+        isDirty = true
+    }
+
+    /// Puts those changes in, still unsaved.
+    func applyWaiting(text: String, longestLine: Int, size: Int, attributes: [NSAttributedString.Key: Any]) {
+        guard let changes = waitingChanges else { return }
+        let decoded = DecodedText(text: text, encoding: changes.encoding, lineEnding: changes.lineEnding,
+                                  hasMixedLineEndings: false, longestLine: longestLine)
+        apply(LoadedFile(decoded: decoded, isPartial: false, totalSize: Int64(size), modificationDate: changes.fileDate),
+              attributes: attributes, unsaved: true)
+        fileSize = changes.fileSize ?? 0
+    }
+
+    /// Puts loaded text into the storage. Undo history is cleared; the text counts as saved
+    /// unless it is `unsaved`.
+    func apply(_ file: LoadedFile, attributes: [NSAttributedString.Key: Any], unsaved: Bool = false) {
         let text = file.decoded.text
         state = .unloaded  // keeps the edit observer out of a whole-text replacement
         syntax = nil
@@ -160,7 +194,16 @@ final class Document {
         state = file.isPartial ? .partial(totalSize: file.totalSize) : .loaded
         fileModificationDate = file.modificationDate
         fileSize = file.totalSize
-        markSaved()
+        waitingChanges = nil
+        if unsaved {
+            // Undoing never leads back to the saved text, which isn't known.
+            savedLength = -1
+            savedHash = 0
+            cameBackUnsaved = true
+            isDirty = true
+        } else {
+            markSaved()
+        }
     }
 
     static func isHeavy(_ file: LoadedFile) -> Bool {
@@ -169,6 +212,7 @@ final class Document {
 
     /// An untitled buffer, or a new file that doesn't exist on disk yet.
     func makeEmpty(attributes: [NSAttributedString.Key: Any]) {
+        waitingChanges = nil
         syntax = nil
         storage.setAttributedString(NSAttributedString(string: "", attributes: attributes))
         lineIndex = LineIndex()
@@ -241,6 +285,7 @@ final class Document {
     func markSaved() {
         savedLength = storage.length
         savedHash = storage.length < 8_000_000 ? storage.string.hashValue : 0
+        cameBackUnsaved = false
         isDirty = false
     }
 

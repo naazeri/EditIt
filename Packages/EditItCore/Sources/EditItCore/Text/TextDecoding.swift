@@ -9,6 +9,14 @@ public struct DecodedText: Sendable {
     public var hasMixedLineEndings: Bool
     /// In bytes of the source, a cheap stand-in for characters.
     public var longestLine: Int
+
+    public init(text: String, encoding: TextEncoding, lineEnding: LineEnding, hasMixedLineEndings: Bool, longestLine: Int) {
+        self.text = text
+        self.encoding = encoding
+        self.lineEnding = lineEnding
+        self.hasMixedLineEndings = hasMixedLineEndings
+        self.longestLine = longestLine
+    }
 }
 
 public enum TextDecodingError: Error, LocalizedError {

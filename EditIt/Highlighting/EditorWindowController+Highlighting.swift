@@ -34,10 +34,18 @@ extension EditorWindowController {
         document.syntax = syntax
     }
 
+    /// Subtitles get no syntax tree: their numbers and times are found line by line.
+    private func dimsMarkup(of document: Document) -> Bool {
+        document.isLoaded && document.language.isSubtitles && editor.style.highlights(document)
+    }
+
     func highlightDocumentEdited(_ document: Document, range: NSRange, delta: Int) {
-        guard document === activeDocument, document.syntax != nil else { return }
+        guard document === activeDocument, document.syntax != nil || dimsMarkup(of: document) else { return }
         // Shift what's already coloured; the reparse that follows recolours what changed.
         highlighter.invalidate()
+        guard document.syntax == nil else { return }
+        // Subtitles need no parsing, only the edit to be over.
+        DispatchQueue.main.async { [weak self] in self?.highlightVisibleRange() }
     }
 
     /// Language, highlighting toggle or text was replaced.
@@ -73,8 +81,9 @@ extension EditorWindowController {
 
     /// Colours what's on screen (plus a screen's worth either side) that isn't coloured yet.
     func highlightVisibleRange() {
-        guard let layoutManager, let document = activeDocument, highlighter.document === document,
-              let syntax = document.syntax, syntax.isReady else { return }
+        guard let layoutManager, let document = activeDocument, highlighter.document === document else { return }
+        let syntax = document.syntax
+        guard syntax?.isReady == true || dimsMarkup(of: document) else { return }
         let visible = editor.visibleCharacterRange(margin: editor.view.bounds.height)
         guard visible.length > 0 else { return }
         let missing = IndexSet(integersIn: visible.location..<NSMaxRange(visible)).subtracting(highlighter.valid)
@@ -85,9 +94,15 @@ extension EditorWindowController {
             // Whole lines, so tokens cut by the range edge still match their patterns.
             let range = text.lineRange(for: NSRange(location: run.lowerBound, length: run.count))
             layoutManager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: range)
-            for span in syntax.spans(in: range, text: text) {
-                layoutManager.addTemporaryAttribute(.foregroundColor, value: style.color(for: span.kind),
-                                                    forCharacterRange: span.range)
+            if let syntax {
+                for span in syntax.spans(in: range, text: text) {
+                    layoutManager.addTemporaryAttribute(.foregroundColor, value: style.color(for: span.kind),
+                                                        forCharacterRange: span.range)
+                }
+            } else {
+                for markup in Subtitles.markup(in: text, range: range) {
+                    layoutManager.addTemporaryAttribute(.foregroundColor, value: style.color(for: .comment), forCharacterRange: markup)
+                }
             }
             highlighter.valid.insert(integersIn: range.location..<NSMaxRange(range))
         }

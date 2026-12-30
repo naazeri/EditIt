@@ -1,7 +1,7 @@
 import AppKit
 import EditItCore
 
-/// Three joined buttons in the bottom bar of a Markdown document: Raw, Split (both side by side) and
+/// Three joined buttons in the bottom bar of a Markdown or subtitle document: Raw, Split (both side by side) and
 /// Preview. ⌘, ⌥ or ⇧ with a click on Raw or Preview adds it to the other one, or takes it away again.
 /// Settings can leave out Split; then both others are highlighted while side by side.
 final class MarkdownModeSwitch: NSView {
@@ -27,9 +27,9 @@ final class MarkdownModeSwitch: NSView {
     }
 
     private let segments = [
-        Segment(title: "Raw", symbol: "chevron.left.forwardslash.chevron.right", mode: .source, tip: "The Markdown text. ⌘- or ⌥-click to add or remove it beside the preview"),
+        Segment(title: "Raw", symbol: "chevron.left.forwardslash.chevron.right", mode: .source, tip: "The text as written. ⌘- or ⌥-click to add or remove it beside the preview"),
         Segment(title: "Split", symbol: "rectangle.split.2x1", mode: .split, tip: "Raw and Preview side by side (⌥⌘V)"),
-        Segment(title: "Preview", symbol: "eye", mode: .preview, tip: "Markdown preview (⇧⌘V). ⌘- or ⌥-click to add or remove it beside the text"),
+        Segment(title: "Preview", symbol: "eye", mode: .preview, tip: "The text made easy to read (⇧⌘V). ⌘- or ⌥-click to add or remove it beside the text"),
     ]
 
     init() {
@@ -44,7 +44,7 @@ final class MarkdownModeSwitch: NSView {
         }
         setAccessibilityElement(true)
         setAccessibilityRole(.radioGroup)
-        setAccessibilityLabel("Markdown view")
+        setAccessibilityLabel("View")
         refresh()
     }
 

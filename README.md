@@ -43,6 +43,10 @@ A light, fast, native text editor for macOS, written in Swift and AppKit, made f
 - **Themes**: three light and three dark, following the system or fixed.
 - **Tabs like a browser’s**: drag one along the strip to reorder it, out of the window to give it its own, or onto
   another window’s tabs to move it there.
+- **Quit without questions** (Settings → General, off by default): unsaved changes, untitled tabs included, are there
+  again next time, still unsaved. Closing a tab still asks.
+- **Subtitles** (.srt, .vtt): numbers and times are dimmed, Preview shows only the text with its start times, and
+  Read Aloud skips both.
 - **VS Code shortcuts**, session restore, crash recovery, large-file mode and an `editit` command.
 
 Requires an Apple Silicon Mac with macOS 26 or later.
@@ -70,7 +74,7 @@ shows them again.
 | Move line up/down · Copy line down · Delete line | ⌥↑ ⌥↓ · ⇧⌥↓ · ⇧⌘K |
 | Close tab · Reopen closed tab · Next tab | ⌘W · ⇧⌘T · ⌃Tab |
 | Right-to-left | ⇧⌘R |
-| Markdown preview · Preview to the side | ⇧⌘V · ⌥⌘V or ⌘K V |
+| Markdown or subtitle preview · Preview to the side | ⇧⌘V · ⌥⌘V or ⌘K V |
 | Read aloud, or stop · Read the selection | ⌥⌘R · ⌥⇧⌘R |
 | Pause or go on reading · Dictate | ⌥⌘P · ⇧⌘D |
 | Word wrap | ⌥Z |

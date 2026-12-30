@@ -35,6 +35,13 @@ public struct Language: Hashable, Sendable, Identifiable {
     public static func == (a: Language, b: Language) -> Bool { a.id == b.id }
     public func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
+    /// Subtitles whose numbers and times are told from their text.
+    public var isSubtitles: Bool { id == "srt" || id == "vtt" }
+    /// Can be shown as Raw, Split or Preview.
+    public var hasPreview: Bool { id == "markdown" || isSubtitles }
+    /// Whether anything in its text gets a colour of its own.
+    public var hasHighlighting: Bool { grammar != nil || isSubtitles }
+
     /// Short label for the status bar: the main extension (js, py, sh) or the name.
     public var shortLabel: String {
         if id == "plaintext" { return "txt" }
@@ -110,7 +117,9 @@ public enum LanguageRegistry {
         Language(id: "graphql", name: "GraphQL", extensions: ["graphql", "gql"], lineComment: "#"),
         Language(id: "latex", name: "LaTeX", extensions: ["tex", "sty", "cls", "bib"], lineComment: "%", isProse: true),
         Language(id: "rst", name: "reStructuredText", extensions: ["rst"], isProse: true),
-        Language(id: "srt", name: "Subtitles", extensions: ["srt", "vtt", "ass"], isProse: true),
+        Language(id: "srt", name: "Subtitles", extensions: ["srt"], isProse: true),
+        Language(id: "vtt", name: "Subtitles (WebVTT)", extensions: ["vtt"], isProse: true),
+        Language(id: "ass", name: "Subtitles (ASS)", extensions: ["ass", "ssa"], isProse: true),
     ]
 
     private static let byID: [String: Language] = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

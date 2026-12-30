@@ -22,24 +22,29 @@ public struct WindowState: Codable, Equatable, Sendable {
     }
 }
 
-/// A tab as the session remembers it. Unsaved untitled tabs aren't kept (no hot exit).
+/// A tab as the session remembers it. Unsaved untitled tabs are only kept with `unsaved`.
 public struct TabState: Codable, Equatable, Sendable {
+    /// Empty for an untitled document.
     public var path: String
     public var selectionLocation: Int = 0
     public var selectionLength: Int = 0
     /// The first visible character, so the scroll position survives font and width changes.
     public var topCharacter: Int = 0
     public var markdownMode: MarkdownMode?
+    /// The copy in the `UnsavedStore` with this tab's changes, set when quitting kept them.
+    public var unsaved: UUID?
 
-    public init(path: String, selectionLocation: Int = 0, selectionLength: Int = 0, topCharacter: Int = 0, markdownMode: MarkdownMode? = nil) {
+    public init(path: String, selectionLocation: Int = 0, selectionLength: Int = 0, topCharacter: Int = 0, markdownMode: MarkdownMode? = nil,
+                unsaved: UUID? = nil) {
         self.path = path
         self.selectionLocation = selectionLocation
         self.selectionLength = selectionLength
         self.topCharacter = topCharacter
         self.markdownMode = markdownMode
+        self.unsaved = unsaved
     }
 
-    enum CodingKeys: String, CodingKey { case path, selectionLocation, selectionLength, topCharacter, markdownMode }
+    enum CodingKeys: String, CodingKey { case path, selectionLocation, selectionLength, topCharacter, markdownMode, unsaved }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -48,6 +53,7 @@ public struct TabState: Codable, Equatable, Sendable {
         selectionLength = (try? c.decodeIfPresent(Int.self, forKey: .selectionLength)) ?? 0
         topCharacter = (try? c.decodeIfPresent(Int.self, forKey: .topCharacter)) ?? 0
         markdownMode = try? c.decodeIfPresent(MarkdownMode.self, forKey: .markdownMode)
+        unsaved = try? c.decodeIfPresent(UUID.self, forKey: .unsaved)
     }
 }
 

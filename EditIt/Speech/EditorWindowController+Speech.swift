@@ -28,6 +28,7 @@ extension EditorWindowController {
         }
         // The preview shows text without Markdown's marks already.
         guard let selected = view.textStorage?.attributedSubstring(from: view.selectedRange()) else { return nil }
+        if document.language.isSubtitles { return MarkdownRenderer.spokenSubtitles(selected) }
         return document.rightToLeft ? Self.unmirrored(selected) : selected.string
     }
 
@@ -82,8 +83,9 @@ extension EditorWindowController {
         }
     }
 
-    /// Markdown is read the way its preview looks.
+    /// Markdown is read the way its preview looks, subtitles without their numbers and times.
     private func spokenText(_ text: String, of document: Document) -> String {
+        if document.language.isSubtitles { return Subtitles.spoken(text) }
         guard document.language.id == "markdown" else { return text }
         // Laid out left to right: a right-to-left table holds its cells last column first.
         return MarkdownRenderer(style: editor.style, rightToLeft: false, baseURL: nil).render(text).string

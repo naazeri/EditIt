@@ -163,20 +163,23 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// Restores tabs from the session; only the active one is read now.
-    func restore(_ state: WindowState) {
+    func restore(_ state: WindowState, kept: [UUID: UnsavedMeta]) {
         for tab in state.tabs {
-            let url = URL(fileURLWithPath: tab.path)
-            let document = makeDocument(url: url)
+            let changes = tab.unsaved.flatMap { kept[$0] }
+            let document = makeDocument(url: tab.path.isEmpty ? nil : URL(fileURLWithPath: tab.path),
+                                        id: (changes == nil ? nil : tab.unsaved) ?? UUID())
+            if let changes { document.restoreLater(changes) }
             document.selection = NSRange(location: tab.selectionLocation, length: tab.selectionLength)
             document.topCharacter = tab.topCharacter
             document.markdownMode = tab.markdownMode
             documents.append(document)
         }
+        app.documentDirtyStateChanged()
         select(min(max(state.activeIndex, 0), max(documents.count - 1, 0)))
     }
 
-    private func makeDocument(url: URL) -> Document {
-        let document = Document(url: url)
+    private func makeDocument(url: URL?, id: UUID = UUID()) -> Document {
+        let document = Document(url: url, id: id)
         if let state = AppState.shared.fileState(for: url) {
             document.rightToLeft = state.rightToLeft ?? false
             document.directionChosen = state.rightToLeft != nil
@@ -195,6 +198,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         document.onDirtyChange = { [weak self] doc in
             self?.refreshTabs()
             self?.app.documentDirtyStateChanged()
+            if !doc.isDirty { self?.app.documentSaved(doc) }
             if self?.activeDocument === doc { self?.window?.isDocumentEdited = doc.isDirty }
         }
         document.onEdit = { [weak self] doc, range, delta in self?.documentEdited(doc, range: range, delta: delta) }
@@ -205,6 +209,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     /// Reads an unloaded document; small files synchronously so the tab shows at once.
     private func load(_ document: Document, full: Bool = false, encoding: TextEncoding? = nil, allowBinary: Bool = false,
                       completion: (() -> Void)? = nil) {
+        if document.waitingChanges != nil, loadChanges(document) {
+            completion?()
+            return
+        }
         guard let url = document.fileURL else { return }
         let threshold = settings.largeFileThresholdMB * 1_048_576
         let prefixLimit = full ? nil : 1_048_576
@@ -245,6 +253,25 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 DispatchQueue.main.async { finish(result) }
             }
         }
+    }
+
+    /// Puts back the changes a document was quit with. False if their copy can't be read, and the
+    /// file itself should be opened.
+    private func loadChanges(_ document: Document) -> Bool {
+        guard let (text, longestLine, size) = app.recovery.text(of: document) else {
+            showError("The unsaved changes to “\(document.displayName)” can't be read.",
+                      detail: "They were kept when EditIt quit, but their copy is missing or damaged.")
+            document.makeEmpty(attributes: editor.style.attributes(for: document))
+            return document.isUntitled
+        }
+        document.applyWaiting(text: text, longestLine: longestLine, size: size, attributes: editor.style.attributes(for: document))
+        watch(document)
+        // The file may have changed or gone meanwhile. A question already open comes first.
+        DispatchQueue.main.async { [weak self, weak document] in
+            guard let self, let document, self.window?.attachedSheet == nil else { return }
+            self.checkExternalChange(document)
+        }
+        return true
     }
 
     private func askToOpenBinary(_ document: Document) {
@@ -493,7 +520,32 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             completion?(false)
             return
         }
+        // Its tab wasn't shown yet since the last launch.
+        if document.waitingChanges != nil { load(document) }
+        if document.cameBackUnsaved, changedOnDisk(document) {
+            askToOverwrite(document, url: url, completion: completion)
+            return
+        }
         write(document, to: url, completion: completion)
+    }
+
+    private func changedOnDisk(_ document: Document) -> Bool {
+        guard let url = document.fileURL, let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else { return false }
+        return attributes[.modificationDate] as? Date != document.fileModificationDate
+            || (attributes[.size] as? NSNumber)?.int64Value != document.fileSize
+    }
+
+    private func askToOverwrite(_ document: Document, url: URL, completion: ((Bool) -> Void)?) {
+        guard let window else { completion?(false); return }
+        let alert = NSAlert()
+        alert.messageText = "“\(document.displayName)” was changed by another application while EditIt was closed."
+        alert.informativeText = "Saving replaces those changes with yours."
+        alert.addButton(withTitle: "Save Anyway")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { completion?(false); return }
+            self.write(document, to: url, completion: completion)
+        }
     }
 
     func saveAs(_ document: Document, encoding: TextEncoding? = nil, completion: ((Bool) -> Void)? = nil) {
@@ -541,8 +593,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             AppState.shared.noteRecent(url)
             refreshTabs()
             updateStatus()
-            window?.title = document.displayName
-            window?.representedURL = document.fileURL
+            if document === activeDocument {
+                window?.title = document.displayName
+                window?.representedURL = document.fileURL
+            }
             app.documentSaved(document)
             app.sessionChanged(soon: true)
             completion?(true)
@@ -708,10 +762,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         content.readOnly = document.isReadOnly
         content.speech = speechShown
         content.dictation = dictationShown
-        content.highlighting = document.language.grammar == nil ? nil
+        // Over the preview the button is about `code`, which subtitles don't have.
+        content.highlighting = !document.language.hasHighlighting || (showsOnlyPreview && document.language.isSubtitles) ? nil
             : showsOnlyPreview ? settings.previewCodeHighlight : editor.style.highlights(document)
         content.highlightsPreview = showsOnlyPreview
-        if document.language.id == "markdown", document.isLoaded { content.markdownMode = document.markdownMode ?? .source }
+        if document.language.hasPreview, document.isLoaded { content.markdownMode = document.markdownMode ?? .source }
         content.splitButton = settings.splitButton
         statusBar.update(content)
     }
@@ -848,11 +903,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         var tabs: [TabState] = []
         var active = 0
         for (index, document) in documents.enumerated() {
-            guard let url = document.fileURL, !document.isUntitled else { continue }
+            let unsaved = app.recovery.kept.contains(document.id) ? document.id : nil
+            guard document.fileURL != nil || unsaved != nil else { continue }
             if index == activeIndex { active = tabs.count }
-            tabs.append(TabState(path: url.path, selectionLocation: document.selection.location,
+            tabs.append(TabState(path: document.fileURL?.path ?? "", selectionLocation: document.selection.location,
                                  selectionLength: document.selection.length, topCharacter: document.topCharacter,
-                                 markdownMode: document.markdownMode))
+                                 markdownMode: document.markdownMode, unsaved: unsaved))
         }
         return tabs.isEmpty ? nil : WindowState(tabs: tabs, activeIndex: active)
     }
@@ -861,6 +917,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if closeApproved { return true }
+        // Closing the last window quits here, and quitting doesn't ask.
+        if settings.keepUnsavedChanges, !settings.keepRunningAfterLastWindowClosed, app.windows.count == 1,
+           documents.contains(where: \.isDirty) {
+            NSApp.terminate(nil)
+            return false
+        }
         confirmClose(documents, context: .window) { [weak self] ok in
             guard let self, ok else { return }
             for document in self.documents { self.app.noteClosedTab(document) }

@@ -32,7 +32,7 @@ final class MarkdownPreview: NSObject, NSTextViewDelegate {
         textView.textContainer?.widthTracksTextView = true
         textView.linkTextAttributes = [.cursor: NSCursor.pointingHand]
         textView.delegate = self
-        textView.setAccessibilityLabel("Markdown Preview")
+        textView.setAccessibilityLabel("Preview")
         scrollView.documentView = textView
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
@@ -81,13 +81,13 @@ final class MarkdownPreview: NSObject, NSTextViewDelegate {
 
 extension EditorWindowController {
     private var markdownMode: MarkdownMode {
-        guard let document = activeDocument, document.language.id == "markdown" else { return .source }
+        guard let document = activeDocument, document.language.hasPreview else { return .source }
         return document.markdownMode ?? .source
     }
 
     var showsOnlyPreview: Bool { markdownMode == .preview }
 
-    /// Places the editor and, for Markdown, the preview inside the window's content area.
+    /// Places the editor and, for Markdown and subtitles, the preview inside the window's content area.
     func layoutContent(in bounds: NSRect) {
         let mode = markdownMode
         guard mode != .source, let preview = markdownPreview else {
@@ -118,7 +118,7 @@ extension EditorWindowController {
     }
 
     func toggleMarkdownPreview(split: Bool) {
-        guard let document = activeDocument, document.language.id == "markdown", document.isLoaded else {
+        guard let document = activeDocument, document.language.hasPreview, document.isLoaded else {
             NSSound.beep()
             return
         }
@@ -128,11 +128,13 @@ extension EditorWindowController {
     }
 
     func setMarkdownMode(_ target: MarkdownMode) {
-        guard let document = activeDocument, document.language.id == "markdown", document.isLoaded,
+        guard let document = activeDocument, document.language.hasPreview, document.isLoaded,
               document.markdownMode != target else { return }
         document.markdownMode = target
-        // The next Markdown file opens the way this one was last shown.
-        AppState.shared.settings.update { $0.markdownMode = target }
+        // The next file of its kind opens the way this one was last shown.
+        AppState.shared.settings.update {
+            if document.language.isSubtitles { $0.subtitleMode = target } else { $0.markdownMode = target }
+        }
         applyMarkdownMode(focus: true)
         updateStatus()
         AppDelegate.shared.sessionChanged(soon: false)
@@ -140,13 +142,12 @@ extension EditorWindowController {
 
     /// A tab became visible: show it in its Markdown mode (new files take the last-used mode).
     func markdownDocumentShown(_ document: Document) {
-        if document.language.id == "markdown", document.markdownMode == nil {
-            document.markdownMode = settingsMarkdownMode
+        if document.language.hasPreview, document.markdownMode == nil {
+            let settings = AppState.shared.settings.value
+            document.markdownMode = document.language.isSubtitles ? settings.subtitleMode : settings.markdownMode
         }
         applyMarkdownMode(focus: false)
     }
-
-    private var settingsMarkdownMode: MarkdownMode { AppState.shared.settings.value.markdownMode }
 
     func markdownDocumentEdited(_ document: Document) {
         guard document === activeDocument, markdownMode != .source, let preview = markdownPreview else { return }
@@ -239,7 +240,8 @@ extension EditorWindowController {
         preview.pendingRender?.cancel()
         let renderer = MarkdownRenderer(style: editor.style, rightToLeft: document.rightToLeft,
                                         baseURL: document.fileURL?.deletingLastPathComponent())
-        preview.show(renderer.render(document.storage.string), rightToLeft: document.rightToLeft,
+        let text = document.storage.string
+        preview.show(document.language.isSubtitles ? renderer.renderSubtitles(text) : renderer.render(text), rightToLeft: document.rightToLeft,
                      keepPosition: preview.document === document)
         preview.document = document
     }
